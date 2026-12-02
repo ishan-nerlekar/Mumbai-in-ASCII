@@ -1,0 +1,626 @@
+// Shared Mumbai geometry, rasterised once per grid size: an elevated view over the
+// bay. Gateway of India on its jetty in the foreground, the Taj across the water,
+// Marine Drive curving away as a ribbon of lights, the city as a carpet of blocks,
+// towers and the Sea Link on the horizon. Seasons never touch this file.
+import { hash2, mulberry32 } from '../engine/rng'
+
+export const Mat = {
+  None: 0,
+  Far: 1,
+  Wall: 2,
+  Win: 3,
+  Gate: 4,
+  GateWin: 5,
+  Palm: 6,
+  Tree: 7,
+  Tower: 8,
+  Cable: 9,
+  Deck: 10,
+  Roof: 11,
+  Street: 12,
+  Plaza: 13,
+  Dome: 14,
+  Boat: 15,
+  Branch: 16,
+  Leaf: 17,
+  Shore: 18,
+  Side: 19,
+  Road: 20,
+  Curb: 21,
+  Lane: 22,
+  Lantern: 23,
+  People: 24,
+  GateRoof: 25,
+  GateSide: 26,
+  RoadFar: 27,
+} as const
+
+export const Reg = { Sky: 0, City: 1, Water: 2, Road: 3 } as const
+
+/** kind 0 road lamp, 1 shore / plaza lamp, 2 red beacon, 3 bridge lamp, 4 glow only (not drawn) */
+export interface Light {
+  x: number
+  y: number
+  kind: 0 | 1 | 2 | 3 | 4
+}
+
+export interface Boat {
+  x: number
+  y: number
+  size: number
+  type: number
+  ph: number
+}
+
+export interface Scene {
+  cols: number
+  rows: number
+  /** Horizon row: sky above, ground and sea from here down. */
+  hz: number
+  ch: Uint8Array
+  mat: Uint8Array
+  /** 1 where a structure hides what is behind it. */
+  solid: Uint8Array
+  /** 0 near, 1 mid-distance, 2 far: used for atmospheric haze. */
+  depth: Uint8Array
+  /** Stable per-cell random byte (window lighting, dithering). */
+  seed: Uint8Array
+  reg: Uint8Array
+  /** Perspective depth per row: 0 at the horizon, 1 at the bottom edge. */
+  dRow: Float32Array
+  /** Road cells, with lateral position (-1 left kerb .. 1 right kerb), distance along the
+   *  road in road-widths (grows away from the viewer) and half-width in columns. */
+  roadIdx: Int32Array
+  roadLat: Float32Array
+  roadS: Float32Array
+  roadHw: Float32Array
+  lights: Light[]
+  /** Building id per cell (0 = none): lets every building carry its own tone and lighting. */
+  bid: Uint8Array
+  /** Road centre line, near to far: position, half-width (columns) and distance in road-widths. */
+  path: { x: Float32Array; y: Float32Array; hw: Float32Array; s: Float32Array }
+  /** Boats at anchor: size 0 (far, tiny) .. 3 (near, detailed). */
+  boats: Boat[]
+  /** How strongly each sea cell catches the static lights above it (lamp reflections). */
+  glow: Float32Array
+  /** Cells along the seaward kerb where monsoon waves break. */
+  spray: Int32Array
+}
+
+const PALM = ['  ___\\|/___  ', ' /  _\\|/_  \\ ', '/  / /|\\ \\  \\', '  /  /|\\  \\  ', '    / | \\    ']
+/** Footprint (columns, rows) a boat of each size needs. */
+export const BOAT_BOX = [[3, 1], [7, 2], [11, 3], [17, 5]]
+
+const FACADE: ((dx: number, dy: number) => string)[] = [
+  () => ':',
+  (dx, dy) => ((dx + dy) % 2 ? '.' : ':'),
+  (_dx, dy) => (dy % 2 ? '=' : '-'),
+  (dx, dy) => ((dx + dy) % 2 ? '#' : ':'),
+  (dx, dy) => (dx % 2 ? (dy % 2 ? 'o' : ':') : '|'),
+  (dx) => (dx % 2 ? '|' : ':'),
+  (dx, dy) => (dy % 3 === 0 ? '=' : dx % 2 ? 'H' : ':'),
+  (dx, dy) => (dy % 2 ? '%' : dx % 2 ? ':' : '.'),
+]
+
+// Horizon skyline. crown: 0 flat, 1 tapering spire, 2 rounded cap, 3 slanted sail, 4 stepped crown + mast,
+// 5 lotus crown, 7 Antilia's stacked floors. h is in rows at a 30-row sky.
+const SKYLINE: { fx: number; w: number; h: number; style: number; crown: number; twin?: boolean }[] = [
+  { fx: 0.05, w: 5, h: 6, style: 2, crown: 0 }, // Air India Building, Nariman Point
+  { fx: 0.072, w: 3, h: 7, style: 0, crown: 0 }, // Express Towers
+  { fx: 0.09, w: 5, h: 8, style: 5, crown: 0 }, // Oberoi / Trident
+  { fx: 0.122, w: 4, h: 8, style: 6, crown: 2 }, // Phiroze Jeejeebhoy Towers (stock exchange)
+  { fx: 0.152, w: 3, h: 10, style: 0, crown: 0 }, // World Trade Centre, Cuffe Parade
+  { fx: 0.182, w: 4, h: 8, style: 0, crown: 7 }, // Antilia
+  { fx: 0.213, w: 3, h: 16, style: 1, crown: 4 }, // Nathani Heights
+  { fx: 0.248, w: 3, h: 16, style: 3, crown: 1, twin: true }, // The Imperial I & II
+  { fx: 0.298, w: 3, h: 17, style: 0, crown: 3 }, // Piramal Aranya Arav
+  { fx: 0.332, w: 2, h: 19, style: 5, crown: 0, twin: true }, // Lokhandwala Minerva
+  { fx: 0.372, w: 2, h: 15, style: 1, crown: 0, twin: true }, // One Avighna Park
+  { fx: 0.404, w: 3, h: 17, style: 4, crown: 5 }, // Omkar 1973 A
+  { fx: 0.421, w: 3, h: 16, style: 4, crown: 5 }, // Omkar 1973 B
+  { fx: 0.438, w: 3, h: 14, style: 4, crown: 5 }, // Omkar 1973 C
+  { fx: 0.468, w: 4, h: 20, style: 3, crown: 4 }, // Palais Royale
+  { fx: 0.503, w: 3, h: 18, style: 5, crown: 2 }, // World One
+  { fx: 0.521, w: 3, h: 13, style: 5, crown: 2 }, // World Crest
+  { fx: 0.538, w: 3, h: 15, style: 5, crown: 2 }, // World View
+  { fx: 0.56, w: 2, h: 14, style: 0, crown: 3 }, // Lodha The Park (four slabs)
+  { fx: 0.573, w: 2, h: 14, style: 0, crown: 3 },
+  { fx: 0.586, w: 2, h: 14, style: 0, crown: 3 },
+  { fx: 0.599, w: 2, h: 14, style: 0, crown: 3 },
+  { fx: 0.62, w: 3, h: 15, style: 1, crown: 0 }, // Ahuja Towers
+  { fx: 0.643, w: 3, h: 16, style: 7, crown: 0 }, // Three Sixty West B
+  { fx: 0.66, w: 3, h: 15, style: 7, crown: 0 }, // Three Sixty West A
+  { fx: 0.68, w: 3, h: 14, style: 2, crown: 4 }, // Four Seasons Private Residences
+]
+
+// Marine Drive centre line, near to far, as fractions of the grid.
+const ROAD: [number, number][] = [
+  [0.95, 1.08], [0.84, 0.89], [0.71, 0.73], [0.61, 0.62], [0.578, 0.55], [0.6, 0.5],
+  [0.662, 0.465], [0.705, 0.44], [0.703, 0.415], [0.66, 0.395], [0.6, 0.38],
+]
+// Far shore of the bay, left to right.
+const BAY: [number, number][] = [[0, 0.6], [0.12, 0.615], [0.3, 0.6], [0.45, 0.615], [0.62, 0.64]]
+
+const lerpPath = (pts: [number, number][], fx: number) => {
+  for (let i = 1; i < pts.length; i++) if (fx <= pts[i][0]) return pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * (fx - pts[i - 1][0])) / (pts[i][0] - pts[i - 1][0])
+  return pts[pts.length - 1][1]
+}
+
+export function buildScene(cols: number, rows: number): Scene {
+  const n = cols * rows
+  const ch = new Uint8Array(n).fill(32)
+  const mat = new Uint8Array(n)
+  const solid = new Uint8Array(n)
+  const depth = new Uint8Array(n)
+  const seed = new Uint8Array(n)
+  const reg = new Uint8Array(n)
+  const bid = new Uint8Array(n)
+  for (let i = 0; i < n; i++) seed[i] = hash2(i % cols, (i / cols) | 0) * 256
+
+  const hz = Math.round(rows * 0.34)
+  const dRow = new Float32Array(rows)
+  for (let y = hz; y < rows; y++) dRow[y] = (y - hz) / (rows - 1 - hz)
+  const kx = cols / 300
+  const ky = hz / 30
+  const kr = rows / 88
+  const rnd = mulberry32(0x4d554d42)
+  const lights: Light[] = []
+
+  /** s: 1 solid, 0 see-through, omitted = leave as is. */
+  const put = (x: number, y: number, c: string, m: number, s?: 0 | 1, d = 0, id = 0) => {
+    if (x < 0 || x >= cols || y < 0 || y >= rows) return
+    const i = y * cols + x
+    ch[i] = c.charCodeAt(0)
+    mat[i] = m
+    depth[i] = d
+    bid[i] = id
+    if (s !== undefined) solid[i] = s
+  }
+  const idOf = (a: number, b: number) => 1 + ((hash2(a * 7 + 3, b * 13 + 1) * 254) | 0)
+
+  // A building as a volume: parapet, a lit left edge, a windowed face and a shadowed right side.
+  const block = (x0: number, w: number, top: number, bot: number, style: number, layer = 0) => {
+    const id = idOf(x0 + top * 31, w + bot * 17)
+    const wall = layer === 2 ? Mat.Far : Mat.Wall
+    const side = w >= 4 ? (w >= 9 ? 2 : 1) : 0
+    for (let x = x0; x < x0 + w; x++) put(x, top - 1, '_', wall, undefined, layer, id)
+    for (let y = top; y <= bot; y++)
+      for (let x = x0; x < x0 + w; x++) {
+        const dx = x - x0
+        if (dx >= w - side) put(x, y, (bot - y) % 2 ? ':' : '|', Mat.Side, 1, layer, id)
+        else if (w >= 6 && dx === 0) put(x, y, '|', wall, 1, layer, id)
+        else put(x, y, FACADE[style](dx, bot - y), Mat.Win, 1, layer, id)
+      }
+  }
+
+  const sprite = (lines: string[], x0: number, base: number, m: (c: string, r: number) => number) =>
+    lines.forEach((line, r) => {
+      const y = base - lines.length + 1 + r
+      const first = line.search(/\S/)
+      const last = line.trimEnd().length - 1
+      for (let x = first; x <= last; x++) {
+        if (line[x] === '~') put(x0 + x, y, ' ', Mat.None, 0)
+        else put(x0 + x, y, line[x], m(line[x], r), 1)
+      }
+    })
+
+  // ASCII line: steep runs use / \ |, shallow runs pick ' - _ by where the line crosses the cell.
+  const line = (x0: number, y0: number, x1: number, y1: number, m: number, d = 0) => {
+    const dx = x1 - x0
+    const dy = y1 - y0
+    if (Math.abs(dy) >= Math.abs(dx) * 0.6) {
+      const c = Math.abs(dx) < Math.abs(dy) * 0.3 ? '|' : dx * dy < 0 ? '/' : '\\'
+      if (Math.abs(dy) >= Math.abs(dx))
+        for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) put(Math.round(x0 + (dx * (y - y0)) / dy), y, c, m, undefined, d)
+      else for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) put(x, Math.round(y0 + (dy * (x - x0)) / dx), c, m, undefined, d)
+      return
+    }
+    for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) {
+      const yf = y0 + (dy * (x - x0)) / dx
+      const row = Math.round(yf)
+      const f = yf - row + 0.5
+      put(x, row, f < 0.34 ? "'" : f < 0.67 ? '-' : '_', m, undefined, d)
+    }
+  }
+
+  // ---- Marine Drive: sample the centre line (Catmull-Rom), then classify every ground cell
+  //      by its nearest point on it: on the road, city side or sea side. ----
+  const M = 420
+  const px = new Float32Array(M), py = new Float32Array(M), phw = new Float32Array(M), ps = new Float32Array(M)
+  for (let k = 0; k < M; k++) {
+    const u = (k / (M - 1)) * (ROAD.length - 1)
+    const i = Math.min(ROAD.length - 2, Math.floor(u))
+    const f = u - i
+    const p0 = ROAD[Math.max(0, i - 1)], p1 = ROAD[i], p2 = ROAD[i + 1], p3 = ROAD[Math.min(ROAD.length - 1, i + 2)]
+    const cr = (a: number, b: number, c: number, d: number) => 0.5 * (2 * b + (c - a) * f + (2 * a - 5 * b + 4 * c - d) * f * f + (3 * b - a - 3 * c + d) * f * f * f)
+    px[k] = cr(p0[0], p1[0], p2[0], p3[0]) * cols
+    py[k] = cr(p0[1], p1[1], p2[1], p3[1]) * rows
+    phw[k] = Math.max(0.55, cols * 0.072 * Math.max(0, (py[k] / rows - 0.355) / 0.645) ** 1.25)
+    if (k) ps[k] = ps[k - 1] + Math.hypot(px[k] - px[k - 1], (py[k] - py[k - 1]) * 1.8) / (2 * phw[k])
+  }
+  const roadIdx: number[] = [], roadLat: number[] = [], roadS: number[] = [], roadHw: number[] = []
+  const spray: number[] = []
+  for (let y = hz; y < rows; y++)
+    for (let x = 0; x < cols; x++) {
+      let best = 1e9, bk = 0
+      for (let k = 0; k < M; k += 2) {
+        const dd = (x - px[k]) ** 2 + ((y - py[k]) * 1.8) ** 2
+        if (dd < best) {
+          best = dd
+          bk = k
+        }
+      }
+      const k1 = Math.min(M - 1, bk + 2), k0 = Math.max(0, bk - 2)
+      const tx = px[k1] - px[k0], ty = (py[k1] - py[k0]) * 1.8
+      const side = tx * ((y - py[bk]) * 1.8) - ty * (x - px[bk]) < 0 ? -1 : 1 // -1 = city side (left of travel)
+      const lat = (side * Math.sqrt(best)) / phw[bk]
+      const i = y * cols + x
+      const fx = x / cols, fy = y / rows
+      if (Math.abs(lat) <= 1 && fy > 0.385) {
+        reg[i] = Reg.Road
+        const hw = phw[bk]
+        roadIdx.push(i)
+        roadLat.push(lat)
+        roadS.push(ps[bk])
+        roadHw.push(hw)
+        solid[i] = 1
+        if (hw < 2) put(x, y, Math.floor(ps[bk] * 5) & 1 ? '*' : ':', Mat.RoadFar, 1, 1) // far away: just a thread of light
+        else if (Math.abs(lat) > 1 - 0.8 / hw) {
+          const c = Math.abs(ty) > 2.4 * Math.abs(tx) ? '|' : Math.abs(tx) > 2.4 * Math.abs(ty) ? '_' : tx * ty < 0 ? '/' : '\\'
+          put(x, y, c, Mat.Curb, 1)
+          if (lat > 0 && fy > 0.47 && fy < 0.93) spray.push(i)
+        } else if (Math.abs(lat) < 0.55 / hw && ps[bk] * 5 - Math.floor(ps[bk] * 5) < 0.5) put(x, y, ':', Mat.Lane, 1)
+        else put(x, y, seed[i] < 90 ? ':' : seed[i] < 200 ? '.' : ' ', Mat.Road, 1)
+        continue
+      }
+      // headland beyond the far end of the road, pointing out to sea
+      const spit = fy < 0.372 ? 0.7 + ((fy - 0.34) / 0.032) * 0.17 : 0.87 - ((fy - 0.372) / 0.045) * 0.25
+      if (fy <= 0.385) reg[i] = fx < spit ? Reg.City : Reg.Water
+      else if (side < 0) reg[i] = fy < lerpPath(BAY, fx) ? Reg.City : Reg.Water
+      else reg[i] = fy < 0.445 && fx < spit ? Reg.City : Reg.Water
+    }
+  // lamps down both kerbs: the Queen's Necklace
+  for (let k = 2, next = 0.2; k < M - 2; k++) {
+    if (ps[k] < next) continue
+    next = ps[k] + 0.3
+    const tx = px[k + 2] - px[k - 2], ty = (py[k + 2] - py[k - 2]) * 1.8
+    const len = Math.hypot(tx, ty) || 1
+    for (const sgn of [-1, 1]) {
+      const x = Math.round(px[k] + ((sgn * -ty) / len) * (phw[k] + 0.6))
+      const y = Math.round(py[k] + ((sgn * tx) / len / 1.8) * (phw[k] + 0.6))
+      if (x >= 0 && x < cols && y > hz && y < rows) lights.push({ x, y, kind: phw[k] < 2 ? 4 : 0 })
+    }
+  }
+
+  // ---- the city from above: bands of blocks that grow towards the viewer. Each block has a
+  //      roof edge and a windowed face; some are parks, a few are empty lots. ----
+  for (let y = hz, band = 0; y < rows; band++) {
+    const d = dRow[y]
+    const bh = Math.max(1, Math.round((d < 0.07 ? 1 : d < 0.2 ? 2 : d < 0.33 ? 3 : 4) * kr))
+    for (let x = -((hash2(band, 5) * 8) | 0); x < cols; ) {
+      const bw = Math.max(2, Math.round((2.5 + d * 16) * kx * (0.7 + 0.6 * hash2(band, x + 99))))
+      const h = hash2(band * 131 + x, 7)
+      const style = ((h * 977) | 0) % 8
+      const id = idOf(band * 57 + x, bw)
+      const gap = bw >= 9 ? 2 : 1
+      const roofH = Math.max(1, Math.round(bh * 0.3))
+      const sideW = bw >= 7 ? (bw >= 13 ? 2 : 1) : 0
+      const hazeD = d < 0.1 ? 2 : d < 0.25 ? 1 : 0
+      for (let by = 0; by < bh; by++)
+        for (let bx = 0; bx < bw; bx++) {
+          const cx = x + bx, cy = y + by
+          if (cx < 0 || cx >= cols || cy >= rows || reg[cy * cols + cx] !== Reg.City) continue
+          const r = hash2(cx, cy + 400)
+          if (bx >= bw - gap) put(cx, cy, by === bh - 1 && r < 0.3 ? '.' : r < 0.06 ? '%' : ' ', r < 0.06 && by < bh - 1 ? Mat.Tree : Mat.Street, 1, hazeD) // street: lamps, the odd tree
+          else if (h < 0.1) put(cx, cy, '%&@*%&'[(r * 6) | 0], Mat.Tree, 1, hazeD) // park
+          else if (h < 0.14) put(cx, cy, r < 0.1 ? '.' : ' ', Mat.Street, 1, hazeD) // open lot
+          else if (bh === 1) put(cx, cy, ".:'\"n*:."[(r * 8) | 0], Mat.Win, 1, hazeD, id)
+          else if (by < roofH) put(cx, cy, by === 0 ? '_' : r < 0.07 ? 'n' : r < 0.12 ? 'o' : r < 0.45 ? '.' : ' ', Mat.Roof, 1, hazeD, id) // roof, with tanks and dishes
+          else if (bx >= bw - gap - sideW) put(cx, cy, (bh - by) % 2 ? ':' : '|', Mat.Side, 1, hazeD, id)
+          else put(cx, cy, FACADE[style](bx, bh - 1 - by), Mat.Win, 1, hazeD, id)
+        }
+      x += bw
+    }
+    y += bh
+  }
+  // avenues converging on the far city, picked out by their street lights
+  for (const fx0 of [0.06, 0.2, 0.36, 0.5]) {
+    const yEnd = Math.round(lerpPath(BAY, fx0) * rows) - 2
+    for (let y = hz + 1; y < yEnd; y++) {
+      const x = Math.round((0.4 + (fx0 - 0.4) * ((y - hz) / (yEnd - hz))) * cols)
+      if (reg[y * cols + x] === Reg.City) put(x, y, y & 1 ? ':' : '.', Mat.Street, 1, dRow[y] < 0.2 ? 1 : 0)
+    }
+  }
+
+  // ---- the skyline on the horizon, modelled on real towers (south to north, left to right).
+  //      Heights are to scale with each other: Palais Royale ~320 m is the tallest. ----
+  for (let i = 0; i < 40; i++) {
+    const w = 2 + ((rnd() * 3) | 0)
+    block(Math.round(cols * (0.03 + rnd() * 0.66)), w, hz - Math.round((2 + rnd() * 5) * ky), hz, (rnd() * 8) | 0, 2)
+  }
+  for (const t of SKYLINE) {
+    const w = Math.max(2, Math.round(t.w * Math.max(0.8, kx)))
+    const top = hz - Math.round(t.h * ky)
+    for (let k = 0; k < (t.twin ? 2 : 1); k++) {
+      const x0 = Math.round(cols * t.fx) + k * (w + 1)
+      const mid = x0 + (w >> 1)
+      if (t.crown === 7) {
+        // Antilia: stacked, cantilevered floors with open garden levels
+        const ROWS = ['[==]', '|##|', ' == ', '|%%|', '[==]', '|  |']
+        for (let y = top; y <= hz; y++) for (let x = 0; x < w; x++) { const c = ROWS[(y - top) % 6][Math.min(3, Math.round((x * 3) / (w - 1)))]; put(x0 + x, y, c, c === '#' || c === '%' ? Mat.Win : Mat.Far, 1, 2, 77) }
+        continue
+      }
+      block(x0, w, top, hz, t.style, 2)
+      if (t.crown === 1 || t.crown === 4) {
+        // tapering spire / stepped crown with mast
+        put(mid, top - 1, t.crown === 1 ? 'A' : '#', Mat.Far, 1, 2)
+        put(mid, top - 2, '|', Mat.Far, undefined, 2)
+        if (t.crown === 4) put(mid, top - 3, '|', Mat.Far, undefined, 2)
+        lights.push({ x: mid, y: top - (t.crown === 4 ? 4 : 3), kind: 2 })
+      } else if (t.crown === 2) for (let x = x0; x < x0 + w; x++) put(x, top - 1, x === x0 || x === x0 + w - 1 ? '.' : '-', Mat.Far, undefined, 2) // rounded cap
+      else if (t.crown === 3) for (let x = x0; x < x0 + w; x++) put(x, top - 1, x === x0 + w - 1 ? '|' : '/', Mat.Far, undefined, 2) // sail-like slanted top
+      else if (t.crown === 5) for (let x = x0; x < x0 + w; x++) put(x, top - 1, x === mid ? 'Y' : x < mid ? '\\' : '/', Mat.Far, undefined, 2) // lotus crown
+      if (t.twin && k === 0) {
+        // sky bridges and a shared portal frame between the twins
+        for (const f of [0.35, 0.65]) put(x0 + w, top + Math.round((hz - top) * f), '=', Mat.Far, 1, 2)
+        put(x0 + w, top - 1, 'n', Mat.Far, undefined, 2)
+      }
+    }
+  }
+
+  // ---- Bandra-Worli Sea Link, far across the water ----
+  {
+    const deck = hz - 1
+    const th = Math.max(4, Math.round(6 * ky))
+    for (let x = Math.round(cols * 0.7); x < cols; x++) {
+      put(x, deck, '=', Mat.Deck, 1, 2)
+      if (x % Math.max(4, Math.round(7 * kx)) === 0) put(x, hz, '|', Mat.Deck, 1, 2)
+      if (x % 2 === 0) lights.push({ x, y: deck, kind: 4 })
+    }
+    for (const fx of [0.8, 0.905]) {
+      const tx = Math.round(cols * fx)
+      const reach = Math.round(13 * kx)
+      for (let j = 1; j <= 3; j++) {
+        line(tx - 1, deck - th + j, tx - Math.round((reach * j) / 3), deck - 1, Mat.Cable, 2)
+        line(tx + 1, deck - th + j, tx + Math.round((reach * j) / 3), deck - 1, Mat.Cable, 2)
+      }
+      for (let y = deck - th; y <= hz; y++) put(tx, y, '|', Mat.Tower, 1, 2)
+      put(tx, deck - th - 1, 'A', Mat.Tower, 1, 2)
+      lights.push({ x: tx, y: deck - th - 2, kind: 2 })
+    }
+  }
+
+  // ---- taller buildings standing up out of the carpet, far ones first ----
+  const mids: [number, number, number][] = []
+  for (let i = 0; i < 46; i++) mids.push([hz + 2 + Math.floor(rnd() * (rows * 0.26)), Math.floor(rnd() * cols * 0.62), rnd()])
+  mids.sort((a, b) => a[0] - b[0])
+  for (const [base, x0, r] of mids) {
+    if (reg[base * cols + x0] !== Reg.City) continue
+    const d = dRow[base]
+    const w = Math.max(2, Math.round((2 + d * 15) * (0.7 + 0.6 * r)))
+    const h = Math.round(2 + d * (9 + 16 * hash2(x0, base)))
+    if (reg[base * cols + Math.min(cols - 1, x0 + w)] !== Reg.City) continue
+    block(x0, w, base - h + 1, base, ((r * 97) | 0) % 8, d < 0.12 ? 2 : d < 0.26 ? 1 : 0)
+  }
+
+  // ---- far shore of the bay: sea wall, trees, promenade lamps, and the Taj ----
+  for (let x = 0; x < cols; x++)
+    for (let y = hz + 1; y < rows; y++) {
+      if (reg[y * cols + x] !== Reg.Water || reg[(y - 1) * cols + x] !== Reg.City) continue
+      if (x < cols * 0.62 && y > rows * 0.5) {
+        put(x, y - 1, '%&@%'[(seed[y * cols + x] >> 6) & 3], Mat.Tree, 1)
+        if (x % 4 === 1) lights.push({ x, y: y - 1, kind: 1 })
+      } else if (x % 3 === 0) lights.push({ x, y: y - 1, kind: 4 })
+      put(x, y, x < cols * 0.62 ? '=' : '_', Mat.Shore, 1)
+      break
+    }
+  {
+    // The Taj Mahal Palace: a long lit facade of bays under red domes, with its tower block beside it
+    const W = Math.round(58 * kx) | 1, H = Math.max(4, Math.round(8 * kr))
+    const xm = Math.round(cols * 0.175), x0 = xm - (W >> 1)
+    const base = Math.round(lerpPath(BAY, 0.175) * rows) - 1
+    block(x0 + W + 2, Math.round(9 * kx), base - Math.round(H * 2.3), base, 0)
+    for (let u = 0; u < W; u++)
+      for (let v = 0; v < H; v++) {
+        const edge = u === 0 || u === W - 1
+        const bay = Math.abs(u - (W >> 1)) <= Math.round(5 * kx) // the central projecting bay
+        const c = edge ? '|' : v === H - 1 ? '=' : v % 2 ? (u % 2 ? ':' : '|') : u % 2 ? 'n' : bay ? '#' : '.'
+        put(x0 + u, base - v, c, edge || v === H - 1 ? Mat.Wall : Mat.GateWin, 1)
+      }
+    const dome = (cx: number, r: number, top: number) => {
+      for (let j = 0; j <= r; j++) for (let x = -(r - j); x <= r - j; x++) put(cx + x, top - j, Math.abs(x) === r - j ? (x < 0 ? '/' : x > 0 ? '\\' : 'A') : '#', Mat.Dome, 1)
+      put(cx, top - r - 1, 'i', Mat.Dome)
+    }
+    for (let x = -Math.round(4 * kx); x <= Math.round(4 * kx); x++) for (let j = 1; j <= 2; j++) put(xm + x, base - H + 1 - j, Math.abs(x) === Math.round(4 * kx) ? '|' : '#', Mat.Dome, 1)
+    dome(xm, Math.round(4 * kx), base - H - 2)
+    for (const f of [0.04, 0.26, 0.74, 0.96]) dome(x0 + Math.round(W * f), Math.max(1, Math.round(1.6 * kx)), base - H)
+    for (let x = x0; x < x0 + W; x += 2) lights.push({ x, y: base, kind: 4 })
+  }
+
+  // Rajabai Clock Tower, standing over the old Fort district behind the Taj
+  {
+    const x0 = Math.round(cols * 0.305), base = Math.round(lerpPath(BAY, 0.305) * rows) - 2
+    sprite(['  i  ', ' /#\\ ', ' |O| ', ' |#| ', ' |:| ', ' |:| ', ' |n| '], x0, base, (c) => (c === 'O' ? Mat.Lantern : Mat.Gate))
+  }
+
+  // ---- Gateway of India, seen three-quarter from above on its quay. Two faces meet at the
+  //      near corner and rise away from it (the long sea front to the right, the short side
+  //      to the left). The sea front has the great pointed arch between two turrets, with a
+  //      smaller arched hall either side; the roof, four turrets and the dome sit on top. ----
+  {
+    const g = Math.max(0.62, Math.min(2.2, cols / 300))
+    const W = Math.round(48 * g), D = Math.round(18 * g), H = Math.max(7, Math.round(rows * 0.135))
+    const s1 = 0.14, s2 = 0.27 // rows climbed per column along each face
+    const xc = Math.round(cols * 0.125), yc = Math.round(rows * 0.925)
+    const quay = Math.round(26 * g)
+    const ground = (x: number) => (x >= xc ? yc - (x - xc) * s1 : yc - (xc - x) * s2) + 2
+    const onQuay = (x: number, y: number) =>
+      y > ground(x) && y < yc + quay * s2 - (x - xc - quay) * s1 && x < xc + W + 3 + (y - yc + W * s1) / s2
+    for (let y = hz; y < rows; y++)
+      for (let x = 0; x < cols; x++) {
+        if (!onQuay(x, y)) continue
+        const r = hash2(x, y + 77)
+        reg[y * cols + x] = Reg.City
+        if (!onQuay(x, y + 1) && y < rows - 1) put(x, y, '=', Mat.Shore, 1)
+        else if (!onQuay(x + 1, y) && x < cols - 1) put(x, y, '\\', Mat.Shore, 1)
+        else if (r < 0.08) put(x, y, 'i:.'[(r * 37) | 0], Mat.People, 1)
+        else put(x, y, (x + y) % 2 ? ' ' : '.', Mat.Plaza, 1)
+        if ((!onQuay(x, y + 1) || !onQuay(x + 1, y)) && (x + y) % 5 === 0) lights.push({ x, y, kind: 1 })
+      }
+
+    const T = Math.max(2, Math.round(2.4 * g)) // turret width
+    // One face at (u across, v up), as bays: turret | hall | turret | great arch | turret | hall | turret.
+    const face = (u: number, v: number, w: number, main: boolean): [string, number] => {
+      const arch = main ? Math.round(w * 0.3) : 0
+      const hall = (w - arch - (main ? 4 : 2) * T) / (main ? 2 : 1)
+      const stops = main ? [T, T + hall, 2 * T + hall, 2 * T + hall + arch, 3 * T + hall + arch, 3 * T + 2 * hall + arch, w] : [T, T + hall, w]
+      let k = 0
+      while (u >= stops[k]) k++
+      if (k % 2 === 0) return ['|#|'[Math.min(2, Math.round(((u - (k ? stops[k - 1] : 0)) / Math.max(1, T - 1)) * 2))], Mat.Gate] // turret shaft
+      if (v >= H - 1) return ['=', Mat.Gate] // cornice
+      if (v === H - 2) return [u % 2 ? '-' : '"', Mat.Gate]
+      const a = stops[k - 1], b = stops[k]
+      const great = main && k === 3
+      const hw = (b - a) / 2 - (great ? 1.5 : Math.max(1.5, (b - a) * 0.22))
+      const ah = Math.round(H * (great ? 0.78 : 0.52))
+      const du = Math.abs(u + 0.5 - (a + b) / 2)
+      const open = v < ah * 0.55 ? hw : hw * Math.max(0, (ah - v) / (ah * 0.45)) // straight jambs, then a pointed head
+      if (du < open) return [' ', Mat.Plaza] // the dark archway
+      if (du < open + 1.2 && v <= ah) return [v < ah * 0.55 ? '|' : u + 0.5 < (a + b) / 2 ? '/' : '\\', Mat.Gate]
+      if (!great && v > ah && v < H - 2) return [(u + v) % 2 ? '#' : '%', Mat.GateSide] // pierced stone screens above the side arches
+      return u % 2 && v % 2 === 0 ? ['n', Mat.GateWin] : [':', Mat.GateSide]
+    }
+    const turret = (x: number, yb: number, from: number) => {
+      for (let v = from; v < H + 4; v++)
+        for (let k = 0; k < T; k++) {
+          const cap = v === H + 3
+          const c = cap ? (k === T >> 1 ? 'A' : ' ') : v === H + 2 ? (k === 0 ? '(' : k === T - 1 ? ')' : '#') : '|#|'[Math.min(2, Math.round((k / Math.max(1, T - 1)) * 2))]
+          if (c !== ' ') put(x + k, yb - v, c, Mat.Gate, 1)
+        }
+    }
+
+    // stepped plinth under both faces
+    for (let u = -2; u < W + 2; u++) for (let j = 1; j <= 2; j++) put(xc + u, Math.round(yc - u * s1) + j, '=', Mat.GateSide, 1)
+    for (let u = 1; u <= D + 1; u++) for (let j = 1; j <= 2; j++) put(xc - u, Math.round(yc - u * s2) + j, '=', Mat.GateSide, 1)
+    // roof: the parallelogram between the two near top edges and the two far ones
+    const yt = yc - H
+    for (let x = xc - D; x <= xc + W; x++) {
+      const nearY = x >= xc ? yt - (x - xc) * s1 : yt - (xc - x) * s2
+      const farY = x <= xc + W - D ? yt - D * s2 - (x - xc + D) * s1 : yt - W * s1 - (xc + W - x) * s2
+      for (let y = Math.ceil(farY); y < nearY; y++) put(x, y, y === Math.ceil(farY) ? '_' : y % 2 ? '-' : '=', Mat.GateRoof, 1)
+    }
+    turret(xc + W - D - 1, Math.round(yc - W * s1 - D * s2), H) // far corner: only its top shows
+    {
+      // central dome on its drum
+      const r = Math.max(2, Math.round(4 * g))
+      const cx = Math.round(xc + W / 2 - D / 2), cy = Math.round(yt - (W / 2) * s1 - (D / 2) * s2) - 1
+      for (let x = -r; x <= r; x++) put(cx + x, cy, Math.abs(x) === r ? '|' : '=', Mat.Gate, 1)
+      for (let j = 1; j <= r; j++) for (let x = -(r - j); x <= r - j; x++) put(cx + x, cy - j, Math.abs(x) === r - j ? (x < 0 ? '/' : x > 0 ? '\\' : 'A') : '#', Mat.Gate, 1)
+    }
+    for (let u = 1; u <= D; u++) {
+      const yb = Math.round(yc - u * s2)
+      for (let v = 0; v < H; v++) {
+        const [c, m] = face(D - u, v, D, false)
+        put(xc - u, yb - v, c, m === Mat.Plaza ? m : Mat.GateSide, 1) // the side face sits in shadow
+      }
+    }
+    for (let u = 0; u < W; u++) {
+      const yb = Math.round(yc - u * s1)
+      for (let v = 0; v < H; v++) {
+        const [c, m] = face(u, v, W, true)
+        put(xc + u, yb - v, c, m, 1)
+      }
+    }
+    const hallW = (W - Math.round(W * 0.3) - 4 * T) / 2
+    turret(xc - D, Math.round(yc - D * s2), H)
+    for (const u of [0, T + hallW, 2 * T + hallW + Math.round(W * 0.3), W - T]) turret(xc + Math.round(u), Math.round(yc - (u + T / 2) * s1), H)
+    for (let u = 4; u < W; u += 6) lights.push({ x: xc + u, y: Math.round(yc - u * s1) + 3, kind: 4 })
+  }
+
+  // ---- boats at anchor (drawn live so they can ride the swell), more of them near the quay ----
+  const boats: Boat[] = []
+  const taken = new Uint8Array(n)
+  for (let i = 0; i < 90; i++) {
+    const near = i % 2 === 0
+    const x0 = Math.floor(cols * (near ? 0.24 + rnd() * 0.34 : rnd()))
+    const y0 = Math.floor(rows * (near ? 0.66 + rnd() * 0.3 : 0.4 + rnd() * 0.58))
+    const d = dRow[y0]
+    const size = d < 0.2 ? 0 : d < 0.42 ? 1 : d < 0.7 ? 2 : 3
+    const [bw, bh] = BOAT_BOX[size]
+    let free = true
+    for (let y = y0 - bh - 1; y <= y0 + 1 && free; y++)
+      for (let x = x0 - 2; x < x0 + bw + 2; x++) {
+        const j = y * cols + x
+        if (x < 0 || x >= cols || y < hz || y >= rows || reg[j] !== Reg.Water || mat[j] || taken[j]) {
+          free = false
+          break
+        }
+      }
+    if (!free) continue
+    for (let y = y0 - bh - 1; y <= y0 + 1; y++) for (let x = x0 - 2; x < x0 + bw + 2; x++) taken[y * cols + x] = 1
+    boats.push({ x: x0, y: y0, size, type: (rnd() * 4) | 0, ph: rnd() * 6.28 })
+    lights.push({ x: x0 + (bw >> 1), y: y0, kind: 4 })
+  }
+
+  // ---- palms framing the bottom-right corner ----
+  for (const [fx, h] of [[0.972, 15], [0.94, 9]]) {
+    const x0 = Math.round(cols * fx) - 6
+    const top = rows - Math.round(h * Math.max(0.7, rows / 88))
+    PALM.forEach((l, r) => {
+      for (let x = 0; x < l.length; x++) if (l[x] !== ' ') put(x0 + x, top + r, l[x], Mat.Palm)
+    })
+    for (let y = top + PALM.length; y < rows; y++) put(x0 + 6, y, (y - top) % 5 === 2 ? ')' : '|', Mat.Palm)
+  }
+
+  // ---- flowering bough reaching in from the top-left corner ----
+  {
+    const P = (fx: number, fy: number): [number, number] => [Math.round(cols * fx), Math.round(hz * fy)]
+    const boughs: [[number, number], [number, number]][] = [
+      [P(0, 0.22), P(0.06, 0.4)],
+      [P(0.06, 0.4), P(0.115, 0.52)],
+      [P(0.115, 0.52), P(0.16, 0.7)],
+      [P(0.06, 0.4), P(0.1, 0.2)],
+      [P(0.115, 0.52), P(0.15, 0.36)],
+      [P(0, 0.12), P(0.045, 0.06)],
+    ]
+    for (const [a, b] of boughs) line(a[0], a[1], b[0], b[1], Mat.Branch)
+    for (const [, [bx, by]] of boughs)
+      for (let k = 0; k < 3; k++) {
+        const cx = bx + Math.round((rnd() - 0.5) * 9 * kx)
+        const cy = by + Math.round((rnd() - 0.5) * 3)
+        const rx = (3 + rnd() * 4) * kx
+        const ry = 1.2 + rnd() * 1.4
+        for (let y = Math.floor(cy - ry); y <= cy + ry; y++)
+          for (let x = Math.floor(cx - rx); x <= cx + rx; x++) {
+            const dd = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2
+            if (dd < 1 && rnd() < 0.85 - dd * 0.5 && y < hz - 4) put(x, y, '*@o%&*'[(rnd() * 6) | 0], Mat.Leaf)
+          }
+      }
+  }
+
+  // ---- how the sea catches every lamp: a streak below each light, longer towards the viewer ----
+  const glow = new Float32Array(n)
+  for (const l of lights) {
+    if (l.kind === 2) continue
+    const reach = 2 + dRow[Math.min(rows - 1, l.y)] * 16
+    for (let k = 1; k <= reach; k++) {
+      const y = l.y + k
+      if (y >= rows) break
+      const w = (l.kind === 4 ? 0.55 : 0.85) * (1 - k / (reach + 1)) ** 1.3
+      for (let dx = -1; dx <= 1; dx++) {
+        const i = y * cols + l.x + dx
+        if (l.x + dx >= 0 && l.x + dx < cols && reg[i] === Reg.Water && !mat[i]) glow[i] = Math.min(1, glow[i] + (dx ? w * 0.3 : w))
+      }
+    }
+  }
+
+  return {
+    cols, rows, hz, ch, mat, solid, depth, seed, reg, dRow, lights, glow, bid, boats,
+    path: { x: px, y: py, hw: phw, s: ps },
+    roadIdx: Int32Array.from(roadIdx),
+    roadLat: Float32Array.from(roadLat),
+    roadS: Float32Array.from(roadS),
+    roadHw: Float32Array.from(roadHw),
+    spray: Int32Array.from(spray),
+  }
+}
