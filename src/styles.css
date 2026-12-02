@@ -178,6 +178,7 @@ body {
     min-height: 0;
     height: 100dvh; /* the part of the screen the browser's own bars leave free */
     padding: 0;
+    --scene-pad-bottom: 44px; /* the strip the floating controls cover: the scene is composed above it */
   }
   .stage {
     position: absolute;
@@ -268,6 +269,12 @@ body {
   }
   .ios-glass .app {
     margin-top: var(--bleed-top);
+    --scene-pad-bottom: 180px; /* the bottom guard band plus the controls, in plain px for the renderer */
+  }
+  .ios-glass footer.bar {
+    /* the fade runs on down behind the toolbar, so it has no visible lower edge */
+    bottom: calc(-1 * var(--bleed-bottom));
+    padding-bottom: calc(var(--bleed-bottom) + 6px);
   }
   .ios-glass .pan {
     top: calc(-1 * var(--bleed-top));

@@ -74,6 +74,7 @@ export class Engine {
   private disp!: Buf // what is on screen: eases towards the simulation in the soft looks
   private cols = 0
   private rows = 0
+  private pad = 0
   private raf = 0
   private last = 0
   private t = 0
@@ -141,7 +142,9 @@ export class Engine {
     const cols = Math.max(MIN_COLS, Math.min(MAX_COLS, Math.round(w / CELL_W)))
     const cw = W / cols
     const rows = Math.max(60, Math.round(H / (cw * 1.8)))
-    if (canvas.width === W && canvas.height === H && cols === this.cols && rows === this.rows) return
+    // rows hidden under a phone's own bars and the floating controls (styles.css sets the strip's height)
+    const pad = Math.round(((parseFloat(getComputedStyle(canvas).getPropertyValue('--scene-pad-bottom')) || 0) / h) * rows)
+    if (canvas.width === W && canvas.height === H && cols === this.cols && rows === this.rows && pad === this.pad) return
     canvas.width = W
     canvas.height = H
     gl.viewport(0, 0, W, H)
@@ -167,10 +170,11 @@ export class Engine {
     gl.uniform2f(this.uni.uGrid, cols, rows)
     gl.uniform2f(this.uni.uPad, 0.5 / gw, 0.5 / gh)
 
-    if (cols !== this.cols || rows !== this.rows) {
+    if (cols !== this.cols || rows !== this.rows || pad !== this.pad) {
       this.cols = cols
       this.rows = rows
-      this.scene = buildScene(cols, rows)
+      this.pad = pad
+      this.scene = buildScene(cols, rows, pad)
       this.preps = SEASONS.map((s, i) => prepare(s, this.scene, i))
       this.bufs = [makeBuf(cols * rows), makeBuf(cols * rows)]
       this.mix = makeBuf(cols * rows)

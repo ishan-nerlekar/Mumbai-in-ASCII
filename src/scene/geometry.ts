@@ -135,7 +135,7 @@ const SKYLINE: { fx: number; w: number; h: number; style: number; crown: number;
 ]
 
 // Marine Drive centre line, near to far, as fractions of the grid.
-const ROAD: [number, number][] = [
+const ROAD_PTS: [number, number][] = [
   [0.95, 1.08], [0.84, 0.89], [0.71, 0.73], [0.61, 0.62], [0.578, 0.55], [0.6, 0.5],
   [0.662, 0.465], [0.705, 0.44], [0.703, 0.415], [0.66, 0.395], [0.6, 0.38],
 ]
@@ -147,8 +147,11 @@ const lerpPath = (pts: [number, number][], fx: number) => {
   return pts[pts.length - 1][1]
 }
 
-export function buildScene(cols: number, rows: number): Scene {
-  const n = cols * rows
+/** `pad` rows of extra foreground are added below the composed frame, for the strip a phone's
+ *  own bars and the floating controls cover: nothing that matters is drawn there. */
+export function buildScene(cols: number, total: number, pad = 0): Scene {
+  const rows = total - pad // the composed frame: every fraction below is of this
+  const n = cols * total
   const ch = new Uint8Array(n).fill(32)
   const mat = new Uint8Array(n)
   const solid = new Uint8Array(n)
@@ -159,8 +162,8 @@ export function buildScene(cols: number, rows: number): Scene {
   for (let i = 0; i < n; i++) seed[i] = hash2(i % cols, (i / cols) | 0) * 256
 
   const hz = Math.round(rows * 0.34)
-  const dRow = new Float32Array(rows)
-  for (let y = hz; y < rows; y++) dRow[y] = (y - hz) / (rows - 1 - hz)
+  const dRow = new Float32Array(total)
+  for (let y = hz; y < total; y++) dRow[y] = Math.min(1, (y - hz) / (rows - 1 - hz))
   const kx = cols / 300
   const ky = hz / 30
   const kr = rows / 88
@@ -169,7 +172,7 @@ export function buildScene(cols: number, rows: number): Scene {
 
   /** s: 1 solid, 0 see-through, omitted = leave as is. */
   const put = (x: number, y: number, c: string, m: number, s?: 0 | 1, d = 0, id = 0) => {
-    if (x < 0 || x >= cols || y < 0 || y >= rows) return
+    if (x < 0 || x >= cols || y < 0 || y >= total) return
     const i = y * cols + x
     ch[i] = c.charCodeAt(0)
     mat[i] = m
@@ -227,6 +230,7 @@ export function buildScene(cols: number, rows: number): Scene {
   // ---- Marine Drive: sample the centre line (Catmull-Rom), then classify every ground cell
   //      by its nearest point on it: on the road, city side or sea side. ----
   const M = 420
+  const ROAD = pad ? [[1.21, 1.53] as [number, number], ...ROAD_PTS] : ROAD_PTS // carry the road on down through the padding
   const px = new Float32Array(M), py = new Float32Array(M), phw = new Float32Array(M), ps = new Float32Array(M)
   for (let k = 0; k < M; k++) {
     const u = (k / (M - 1)) * (ROAD.length - 1)
@@ -241,7 +245,7 @@ export function buildScene(cols: number, rows: number): Scene {
   }
   const roadIdx: number[] = [], roadLat: number[] = [], roadS: number[] = [], roadHw: number[] = []
   const spray: number[] = []
-  for (let y = hz; y < rows; y++)
+  for (let y = hz; y < total; y++)
     for (let x = 0; x < cols; x++) {
       let best = 1e9, bk = 0
       for (let k = 0; k < M; k += 2) {
@@ -289,7 +293,7 @@ export function buildScene(cols: number, rows: number): Scene {
     for (const sgn of [-1, 1]) {
       const x = Math.round(px[k] + ((sgn * -ty) / len) * (phw[k] + 0.6))
       const y = Math.round(py[k] + ((sgn * tx) / len / 1.8) * (phw[k] + 0.6))
-      if (x >= 0 && x < cols && y > hz && y < rows) lights.push({ x, y, kind: phw[k] < 2 ? 4 : 0 })
+      if (x >= 0 && x < cols && y > hz && y < total) lights.push({ x, y, kind: phw[k] < 2 ? 4 : 0 })
     }
   }
 
@@ -458,12 +462,12 @@ export function buildScene(cols: number, rows: number): Scene {
     const ground = (x: number) => (x >= xc ? yc - (x - xc) * s1 : yc - (xc - x) * s2) + 2
     const onQuay = (x: number, y: number) =>
       y > ground(x) && y < yc + quay * s2 - (x - xc - quay) * s1 && x < xc + W + 3 + (y - yc + W * s1) / s2
-    for (let y = hz; y < rows; y++)
+    for (let y = hz; y < total; y++)
       for (let x = 0; x < cols; x++) {
         if (!onQuay(x, y)) continue
         const r = hash2(x, y + 77)
         reg[y * cols + x] = Reg.City
-        if (!onQuay(x, y + 1) && y < rows - 1) put(x, y, '=', Mat.Shore, 1)
+        if (!onQuay(x, y + 1) && y < total - 1) put(x, y, '=', Mat.Shore, 1)
         else if (!onQuay(x + 1, y) && x < cols - 1) put(x, y, '\\', Mat.Shore, 1)
         else if (r < 0.08) put(x, y, 'i:.'[(r * 37) | 0], Mat.People, 1)
         else put(x, y, (x + y) % 2 ? ' ' : '.', Mat.Plaza, 1)
@@ -602,7 +606,7 @@ export function buildScene(cols: number, rows: number): Scene {
     PALM.forEach((l, r) => {
       for (let x = 0; x < l.length; x++) if (l[x] !== ' ') put(x0 + x, top + r, l[x], Mat.Palm)
     })
-    for (let y = top + PALM.length; y < rows; y++) put(x0 + 6, y, (y - top) % 5 === 2 ? ')' : '|', Mat.Palm)
+    for (let y = top + PALM.length; y < total; y++) put(x0 + 6, y, (y - top) % 5 === 2 ? ')' : '|', Mat.Palm)
   }
 
   // ---- flowering bough reaching in from the top-left corner ----
@@ -635,10 +639,10 @@ export function buildScene(cols: number, rows: number): Scene {
   const glow = new Float32Array(n)
   for (const l of lights) {
     if (l.kind === 2) continue
-    const reach = 2 + dRow[Math.min(rows - 1, l.y)] * 16
+    const reach = 2 + dRow[Math.min(total - 1, l.y)] * 16
     for (let k = 1; k <= reach; k++) {
       const y = l.y + k
-      if (y >= rows) break
+      if (y >= total) break
       const w = (l.kind === 4 ? 0.55 : 0.85) * (1 - k / (reach + 1)) ** 1.3
       for (let dx = -1; dx <= 1; dx++) {
         const i = y * cols + l.x + dx
@@ -648,7 +652,7 @@ export function buildScene(cols: number, rows: number): Scene {
   }
 
   return {
-    cols, rows, hz, ch, mat, solid, depth, seed, reg, dRow, lights, glow, bid, boats,
+    cols, rows: total, hz, ch, mat, solid, depth, seed, reg, dRow, lights, glow, bid, boats,
     path: { x: px, y: py, hw: phw, s: ps },
     roadIdx: Int32Array.from(roadIdx),
     roadLat: Float32Array.from(roadLat),
