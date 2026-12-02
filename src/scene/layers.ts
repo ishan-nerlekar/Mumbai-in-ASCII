@@ -104,6 +104,8 @@ export interface Prep {
   starMap: Uint8Array
   lanes: Float32Array
   drift: Float32Array
+  /** Cells of open ground on the Gateway's quay. */
+  plaza: Int32Array
   cPrev: Float32Array
   orbX: number
   orbY: number
@@ -213,7 +215,7 @@ export function prepare(s: Season, sc: Scene, index: number): Prep {
         sbg[i] = roadBg
         break
       case Mat.Curb:
-        sfg[i] = night ? shade(LAMP, 0.5) : shade(C.wall, 0.6)
+        sfg[i] = night ? shade(LAMP, 0.72) : shade(C.wall, 0.95) // pale stone, lamp-lit after dark
         sbg[i] = night ? shade(blend(C.shade, LAMP, 0.16), 1) : roadBg
         break
       case Mat.Lane:
@@ -252,8 +254,12 @@ export function prepare(s: Season, sc: Scene, index: number): Prep {
     drift[i + 3] = 0.6 + rnd() * 0.8
   }
 
+  const plaza: number[] = []
+  for (let i = 0; i < n; i++) if (sc.mat[i] === Mat.Plaza || sc.mat[i] === Mat.People) plaza.push(i)
+
   return {
     s, sc, index, skyRow, seaRow, sfg, sbg, hide, starMap, lanes, drift, night, roadBg,
+    plaza: Int32Array.from(plaza),
     ramp: codes(s.ramp),
     flick: Int32Array.from(flick),
     cPrev: new Float32Array(cols),
@@ -676,6 +682,51 @@ export function renderSeason(p: Prep, t: number, o: Buf, calm: boolean): void {
         o.fg[y * cols + x] = (hy > 0.7 ? DOT : hy > 0.35 ? QUOTE : COLON) | shade(WHITE, (0.5 + 0.5 * hx) * (1.15 - age))
       }
     }
+
+  // --- the promenade in front of the Taj: cars passing between the hotel and the sea wall ---
+  for (let k = 0; k < 10; k++) {
+    const right = k & 1, span = sc.prom.x1 + 6
+    const x = Math.round(wrap((right ? 1 : -1) * t * (4 + 3 * hash2(k, 5)) + hash2(k, 6) * span, span)) - 3
+    const row = (sc.prom.y + right) * cols
+    for (const [cx, lead] of [[x + right, 1], [x + 1 - right, 0]]) {
+      if (cx < 0 || cx > sc.prom.x1 || sc.mat[row + cx] !== Mat.Road) continue
+      o.fg[row + cx] = p.night ? LOWER_O | shade(lead ? HEAD : BEACON, 0.95) : HASH | shade(SPARK[k % 5], 0.9) // lights after dark, paintwork by day
+    }
+  }
+
+  // --- life on the Gateway's quay: people strolling about, a camera flash now and then, and by day
+  //     the pigeons that lift off the plaza, wheel round and settle again ---
+  const pz = p.plaza
+  if (pz.length) {
+    for (let k = 0, nk = Math.min(140, pz.length >> 4); k < nk; k++) {
+      const home = pz[(hash2(k, 7) * pz.length) | 0]
+      const reach = 3 + hash2(k, 8) * 9 // columns each one wanders either way, at a walking pace
+      const x = (home % cols) + Math.round(reach * Math.sin((t * 1.4) / reach + k * 2.4))
+      if (x < 0 || x >= cols) continue
+      const ground = (i: number) => sc.mat[i] === Mat.Plaza || sc.mat[i] === Mat.People
+      let i = (((home / cols) | 0) + Math.round(1.6 * Math.sin(t * 0.21 + k * 1.3))) * cols + x
+      if (!ground(i)) i = ((home / cols) | 0) * cols + x // on a narrow strip, keep to its own row
+      if (ground(i)) o.fg[i] = (105 << 24) | (p.night ? shade(LIT[k & 7], 0.75) : shade(SPARK[k % 5], 0.95)) // 'i'
+    }
+    if (!calm)
+      for (let k = 0; k < 3; k++) {
+        const u = t / 0.9 + k * 0.37, ep = Math.floor(u)
+        if (hash2(ep, k + 80) > 0.16 || u - ep > 0.17) continue // one every couple of seconds, lasting an instant
+        const i = pz[(hash2(ep, k + 81) * pz.length) | 0]
+        o.fg[i] = STAR | shade(WHITE, 1)
+        for (const j of [i - 1, i + 1, i - cols]) if (j >= 0) o.fg[j] = (o.fg[j] & 0xff000000) | shade(WHITE, 0.85)
+      }
+    const lift = ((t / 17) % 1) / 0.45 // the flock is in the air for under half of every 17 s
+    if (!p.night && lift < 1) {
+      const a = pz[pz.length >> 1], R = cols * 0.045 * Math.sin(Math.PI * lift)
+      for (let j = 0; j < 11; j++) {
+        const ang = t * 1.1 + j * 0.33
+        const x = Math.round((a % cols) + Math.cos(ang) * R * (1.7 + 0.25 * Math.sin(j * 2.1)))
+        const y = Math.round(((a / cols) | 0) - R * 0.55 + Math.sin(ang) * R * 0.4 + Math.sin(j * 1.7))
+        if (x >= 0 && x < cols && y >= 0 && y < rows) o.fg[y * cols + x] = ((Math.floor(t * 7 + j) & 1 ? LOWER_V : DASH) & 0xff000000) | p.bird
+      }
+    }
+  }
 
   // --- fireworks over the bay: Diwali in autumn, the odd burst in winter ---
   if (s.fireworks && !calm)

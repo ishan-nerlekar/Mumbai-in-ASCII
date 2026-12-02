@@ -5,9 +5,10 @@ scene that drifts through four seasons. The city stays in place; spring/summer,
 monsoon, autumn and winter dissolve into one another so slowly that you rarely
 catch it changing.
 
-What is in the frame: the Gateway of India on its quay (three-quarter view), the
-Taj Mahal Palace and Rajabai Clock Tower across the bay, Marine Drive curving away
-as a ribbon of lamps and traffic, a carpet of city blocks, boats at anchor, the
+What is in the frame: the Gateway of India on its quay (three-quarter view) with people
+strolling, the odd camera flash and pigeons wheeling by day, the Taj Mahal Palace behind its
+seafront promenade and the Rajabai Clock Tower across the bay, Marine Drive curving away
+between its banisters as a ribbon of lamps and traffic, a carpet of city blocks, boats at anchor, the
 Bandra–Worli Sea Link on the horizon, and a skyline modelled on real towers (The
 Imperial, Palais Royale, Lokhandwala Minerva, World One, Omkar 1973, Antilia,
 Three Sixty West and others, heights to scale with each other).

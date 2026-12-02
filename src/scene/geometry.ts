@@ -80,6 +80,8 @@ export interface Scene {
   bid: Uint8Array
   /** Road centre line, near to far: position, half-width (columns) and distance in road-widths. */
   path: { x: Float32Array; y: Float32Array; hw: Float32Array; s: Float32Array }
+  /** The road in front of the Taj: rows y and y + 1, columns 0..x1. */
+  prom: { y: number; x1: number }
   /** Boats at anchor: size 0 (far, tiny) .. 3 (near, detailed). */
   boats: Boat[]
   /** How strongly each sea cell catches the static lights above it (lamp reflections). */
@@ -270,9 +272,8 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
         roadHw.push(hw)
         solid[i] = 1
         if (hw < 2) put(x, y, Math.floor(ps[bk] * 5) & 1 ? '*' : ':', Mat.RoadFar, 1, 1) // far away: just a thread of light
-        else if (Math.abs(lat) > 1 - 0.8 / hw) {
-          const c = Math.abs(ty) > 2.4 * Math.abs(tx) ? '|' : Math.abs(tx) > 2.4 * Math.abs(ty) ? '_' : tx * ty < 0 ? '/' : '\\'
-          put(x, y, c, Mat.Curb, 1)
+        else if (Math.abs(lat) > 1 - 1.05 / hw) {
+          put(x, y, (x + y * 2) % 3 ? '=' : 'H', Mat.Curb, 1) // the banister down each side: rail, post, rail
           if (lat > 0 && fy > 0.47 && fy < 0.93) spray.push(i)
         } else if (Math.abs(lat) < 0.55 / hw && ps[bk] * 5 - Math.floor(ps[bk] * 5) < 0.5) put(x, y, ':', Mat.Lane, 1)
         else put(x, y, seed[i] < 90 ? ':' : seed[i] < 200 ? '.' : ' ', Mat.Road, 1)
@@ -419,6 +420,7 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
       put(x, y, x < cols * 0.62 ? '=' : '_', Mat.Shore, 1)
       break
     }
+  let prom = { y: 0, x1: -1 }
   {
     // The Taj Mahal Palace: a long lit facade of bays under red domes, with its tower block beside it
     const W = Math.round(58 * kx) | 1, H = Math.max(4, Math.round(8 * kr))
@@ -440,6 +442,18 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
     dome(xm, Math.round(4 * kx), base - H - 2)
     for (const f of [0.04, 0.26, 0.74, 0.96]) dome(x0 + Math.round(W * f), Math.max(1, Math.round(1.6 * kx)), base - H)
     for (let x = x0; x < x0 + W; x += 2) lights.push({ x, y: base, kind: 4 })
+    // The promenade between the hotel and the sea: two lanes of road, a pavement with people on it,
+    // then the parapet of the sea wall with its lamps.
+    prom = { y: base + 1, x1: Math.min(cols - 1, x0 + W + 2 + Math.round(9 * kx) + 3) }
+    for (let x = 0; x <= prom.x1; x++) {
+      for (let j = 1; j <= 4; j++) reg[(base + j) * cols + x] = Reg.City
+      put(x, base + 1, ' ', Mat.Road, 1)
+      put(x, base + 2, ' ', Mat.Road, 1)
+      const stroller = hash2(x, 91) < 0.3
+      put(x, base + 3, stroller ? 'i' : '.', stroller ? Mat.People : Mat.Plaza, 1)
+      put(x, base + 4, x % 3 ? '=' : 'H', Mat.Shore, 1)
+      if (x % 5 === 2) lights.push({ x, y: base + 4, kind: 1 })
+    }
   }
 
   // Rajabai Clock Tower, standing over the old Fort district behind the Taj
@@ -507,12 +521,12 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
       const du = Math.abs(u + 0.5 - (a + b) / 2), left = u + 0.5 < (a + b) / 2
       if (mid) {
         const c = arched(du, left, v, (b - a) * 0.35, Math.round(H * 0.6), 0.6)
-        if (c) return [c, c === ' ' ? Mat.Plaza : Mat.Gate]
+        if (c) return [c, c === ' ' ? Mat.GateSide : Mat.Gate] // (a blank cell shows only its background: the dark archway)
       } else {
         // hall arch: a recessed arched panel, pierced screen in its head, a small arched doorway below
         const hw = Math.max(2.5, (b - a) * 0.21), doorH = Math.max(2, Math.round(Hw * 0.3))
         const door = arched(du, left, v, hw * 0.5, doorH, 0.6)
-        if (door === ' ') return [' ', Mat.Plaza]
+        if (door === ' ') return [' ', Mat.GateSide]
         const c = arched(du, left, v, hw, Math.round(Hw * 0.66), 0.5)
         if (c === ' ') return v > doorH + 1 ? [(u + v) % 2 ? '#' : '%', Mat.GateSide] : [door || ':', door ? Mat.Gate : Mat.GateSide]
         if (c) return [c, Mat.Gate]
@@ -559,8 +573,8 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
     for (let u = 1; u <= D; u++) {
       const yb = Math.round(yc - u * s2)
       for (let v = 0; v < Hw; v++) {
-        const [c, m] = face(D - u, v, D, false)
-        put(xc - u, yb - v, c, m === Mat.Plaza ? m : Mat.GateSide, 1) // the side face sits in shadow
+        const [c] = face(D - u, v, D, false)
+        put(xc - u, yb - v, c, Mat.GateSide, 1) // the side face sits in shadow
       }
     }
     for (let u = 0; u < W; u++) {
@@ -652,7 +666,7 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
   }
 
   return {
-    cols, rows: total, hz, ch, mat, solid, depth, seed, reg, dRow, lights, glow, bid, boats,
+    cols, rows: total, hz, ch, mat, solid, depth, seed, reg, dRow, lights, glow, bid, boats, prom,
     path: { x: px, y: py, hw: phw, s: ps },
     roadIdx: Int32Array.from(roadIdx),
     roadLat: Float32Array.from(roadLat),
