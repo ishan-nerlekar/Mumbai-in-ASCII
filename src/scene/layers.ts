@@ -79,6 +79,7 @@ const BEACON: RGB = [255, 90, 72]
 const DOME: RGB = [222, 88, 58]
 const WHITE: RGB = [244, 244, 236]
 const HEAD: RGB = [255, 246, 220]
+const FLAG: RGB[] = [[255, 153, 51], [244, 244, 236], [19, 136, 8]]
 // window lights are mostly amber, with some warm white, cool white and the odd neon
 const LIT: RGB[] = [[255, 190, 104], [255, 190, 104], [255, 206, 128], [255, 172, 84], [255, 232, 190], [255, 232, 190], [214, 232, 255], [120, 226, 214]]
 const BODY: RGB[] = [[255, 246, 220], [232, 222, 204], [206, 196, 188], [240, 206, 186], [196, 212, 224], [226, 206, 162]]
@@ -681,6 +682,16 @@ export function renderSeason(p: Prep, t: number, o: Buf, calm: boolean): void {
         if (x < 0 || x >= cols || y < hz || y >= rows) continue
         o.fg[y * cols + x] = (hy > 0.7 ? DOT : hy > 0.35 ? QUOTE : COLON) | shade(WHITE, (0.5 + 0.5 * hx) * (1.15 - age))
       }
+    }
+
+  // --- the tricolour over the Gateway: saffron, white with the navy wheel, green, rippling in the breeze ---
+  for (let row = 0; row < 3; row++)
+    for (let c = 0, len = sc.flag.w + (Math.sin(t * 2.6) > 0.3 ? 1 : 0); c < len; c++) {
+      const i = (sc.flag.y + row) * cols + sc.flag.x + c
+      const col = FLAG[row], dim = p.night ? 0.7 : 1
+      const wheel = row === 1 && c === sc.flag.w >> 1
+      o.fg[i] = wheel ? LOWER_O | shade([20, 40, 150], dim) : (wrap(c - Math.floor(t * 5) + row, 3) < 1 ? TILDE : EQ) | shade(col, dim)
+      o.bg[i] = shade(col, dim * (wheel ? 0.9 : 0.55))
     }
 
   // --- the promenade in front of the Taj: cars passing between the hotel and the sea wall ---

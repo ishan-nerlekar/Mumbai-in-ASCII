@@ -82,6 +82,8 @@ export interface Scene {
   path: { x: Float32Array; y: Float32Array; hw: Float32Array; s: Float32Array }
   /** The road in front of the Taj: rows y and y + 1, columns 0..x1. */
   prom: { y: number; x1: number }
+  /** The flag over the Gateway: top-left cell and width. It is three rows tall. */
+  flag: { x: number; y: number; w: number }
   /** Boats at anchor: size 0 (far, tiny) .. 3 (near, detailed). */
   boats: Boat[]
   /** How strongly each sea cell catches the static lights above it (lamp reflections). */
@@ -421,6 +423,7 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
       break
     }
   let prom = { y: 0, x1: -1 }
+  let flag = { x: 0, y: 0, w: 0 }
   {
     // The Taj Mahal Palace: a long lit facade of bays under red domes, with its tower block beside it
     const W = Math.round(58 * kx) | 1, H = Math.max(4, Math.round(8 * kr))
@@ -454,6 +457,27 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
       put(x, base + 4, x % 3 ? '=' : 'H', Mat.Shore, 1)
       if (x % 5 === 2) lights.push({ x, y: base + 4, kind: 1 })
     }
+    // At its far end the promenade sweeps round the corner as a quarter turn (road inside, then the
+    // pavement, then the parapet on the seaward side), and the road runs off inland between the buildings.
+    const cx = prom.x1, cy = base - 0.6 // centre of the turn; distances below are in columns
+    for (let y = base; y <= base + 4; y++)
+      for (let x = cx + 1; x <= cx + 10 && x < cols; x++) {
+        const d = Math.hypot(x - cx, (y - cy) * 1.8)
+        if (d < 2 || d > 9.2) continue
+        reg[y * cols + x] = Reg.City
+        if (d <= 5.6) put(x, y, ' ', Mat.Road, 1)
+        else if (d <= 7.4) put(x, y, hash2(x, y) < 0.3 ? 'i' : '.', hash2(x, y) < 0.3 ? Mat.People : Mat.Plaza, 1)
+        else {
+          put(x, y, (x + y) % 3 ? '=' : 'H', Mat.Shore, 1)
+          if ((x + y) % 4 === 0) lights.push({ x, y, kind: 1 })
+        }
+      }
+    for (let v = 1, up = Math.round(H * 1.7); v <= up; v++) {
+      const w = v < up * 0.45 ? 4 : v < up * 0.75 ? 3 : 2 // narrower as it recedes
+      for (let k = 0; k < w; k++) put(cx + 2 + (v >> 2) + k, base - v, ' ', Mat.Road, 1)
+      if (v % 3 === 0) lights.push({ x: cx + 2 + (v >> 2) + w, y: base - v, kind: 1 })
+    }
+    prom.x1 += 3 // cars run on to the corner before they turn out of sight
   }
 
   // Rajabai Clock Tower, standing over the old Fort district behind the Taj
@@ -585,6 +609,10 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
       }
     }
     for (const u of [uL, uR - T]) turret(xc + u, Math.round(yc - (u + T / 2) * s1))
+    // the flagpole over the great arch, taller than the turrets; the flag itself is drawn live
+    const poleTop = Math.round(yc - (W / 2) * s1) - H - Math.round(H * 0.62)
+    for (let y = Math.round(yc - (W / 2) * s1) - H; y >= poleTop; y--) put(xc + (W >> 1), y, '|', Mat.Gate, 1)
+    flag = { x: xc + (W >> 1) + 1, y: poleTop, w: Math.max(3, Math.round(3.6 * g)) }
     for (let u = 4; u < W; u += 6) lights.push({ x: xc + u, y: Math.round(yc - u * s1) + 3, kind: 4 })
   }
 
@@ -666,7 +694,7 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
   }
 
   return {
-    cols, rows: total, hz, ch, mat, solid, depth, seed, reg, dRow, lights, glow, bid, boats, prom,
+    cols, rows: total, hz, ch, mat, solid, depth, seed, reg, dRow, lights, glow, bid, boats, prom, flag,
     path: { x: px, y: py, hw: phw, s: ps },
     roadIdx: Int32Array.from(roadIdx),
     roadLat: Float32Array.from(roadLat),
