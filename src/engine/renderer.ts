@@ -14,11 +14,10 @@ const FRAME_MS = 30 // ~30 fps is plenty for a character grid
 
 /** EXPERIMENT (branch experiment/smooth-look). How the cell grid is put on screen:
  *  CRISP = the product as it is: hard glyphs, 30 fps.
- *  SOFT  = same glyphs, plus a blurred copy of the picture underneath, bloom on the
- *          highlights, colours eased from frame to frame, and the display's full frame rate.
- *  DOTS  = SOFT, but every cell becomes round dots whose size follows the glyph's weight. */
-export const LOOKS = ['CRISP', 'SOFT', 'DOTS'] as const
-const EASE_SEC = 0.07 // how quickly a cell's colour catches up with the simulation
+ *  SOFT  = same glyphs, plus a faint blurred copy of the picture underneath, bloom on the
+ *          highlights, colours eased from frame to frame, and the display's full frame rate. */
+export const LOOKS = ['CRISP', 'SOFT'] as const
+const EASE_SEC = 0.045 // how quickly a cell's colour catches up with the simulation
 
 const VERT = `#version 300 es
 layout(location = 0) in vec2 p;
@@ -29,7 +28,6 @@ precision highp float;
 uniform sampler2D uFg, uBg, uAtlas;
 uniform vec2 uGrid, uRes, uPad;
 uniform int uLook;
-uniform float uCov[96]; // how much ink each glyph carries, 0..1
 out vec4 o;
 void main() {
   vec2 c = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uRes * uGrid;
@@ -45,27 +43,16 @@ void main() {
             + texelFetch(uFg, clamp(cell + ivec2(0, 1), ivec2(0), hi), 0).rgb + texelFetch(uFg, clamp(cell - ivec2(0, 1), ivec2(0), hi), 0).rgb;
   vec3 col = mix(bg + fg.rgb * .05 + halo * .022, fg.rgb, a);
   if (uLook == 0) { o = vec4(col, 1.); return; }
-  if (uLook == 2) {
-    // dot matrix: two dots per cell vertically so they come out round; colour is interpolated
-    // between rows, size follows the weight of the glyph the cell would have shown
-    vec2 dg = uGrid * vec2(1., 2.);
-    vec2 d = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uRes * dg;
-    vec2 centre = (floor(d) + .5) / dg;
-    vec3 ink = texture(uFg, centre).rgb;
-    float cov = uCov[int(code)];
-    float m = smoothstep(.2, -.2, length((fract(d) - .5) * 2.) - mix(.45, 1., sqrt(cov)));
-    col = mix(texture(uBg, centre).rgb, ink * mix(.62, 1.02, cov), m);
-  }
   // a soft copy of the picture laid under the marks fills the dark between them...
   vec2 uv = c / uGrid, px = 1. / uGrid;
   vec3 haze = texture(uFg, uv).rgb * .28;
   for (int k = 0; k < 8; k++) {
     float an = float(k) * .7854;
-    haze += texture(uFg, uv + vec2(cos(an) * 2.2, sin(an) * 1.3) * px * (k % 2 == 0 ? 1. : 1.8)).rgb * .09;
+    haze += texture(uFg, uv + vec2(cos(an) * 1.4, sin(an) * .9) * px * (k % 2 == 0 ? 1. : 1.6)).rgb * .09;
   }
-  col = 1. - (1. - col) * (1. - haze * .34);
+  col = 1. - (1. - col) * (1. - haze * .24);
   // ...and the brightest parts glow a little
-  col += max(haze - .45, 0.) * .4;
+  col += max(haze - .45, 0.) * .3;
   o = vec4(col, 1.);
 }`
 
@@ -73,7 +60,7 @@ export class Engine {
   readonly rot = createRotation()
   reduced = false
   /** Index into LOOKS. */
-  look = 2
+  look = 1
   /** Called (at most once per step) when the season on screen changes. */
   onSeason?: (season: number) => void
 
@@ -111,7 +98,7 @@ export class Engine {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW) // one big triangle
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    for (const name of ['uGrid', 'uRes', 'uPad', 'uLook', 'uCov']) this.uni[name] = gl.getUniformLocation(prog, name)
+    for (const name of ['uGrid', 'uRes', 'uPad', 'uLook']) this.uni[name] = gl.getUniformLocation(prog, name)
     ;['uFg', 'uBg', 'uAtlas'].forEach((name, unit) => {
       const tex = gl.createTexture()!
       gl.activeTexture(gl.TEXTURE0 + unit)
@@ -178,16 +165,6 @@ export class Engine {
     gl.uniform2f(this.uni.uRes, W, H)
     gl.uniform2f(this.uni.uGrid, cols, rows)
     gl.uniform2f(this.uni.uPad, 0.5 / gw, 0.5 / gh)
-    // ink coverage of each glyph, measured from the atlas, relative to the heaviest
-    const ink = ctx.getImageData(0, 0, atlas.width, atlas.height).data
-    const cov = new Float32Array(96)
-    for (let i = 0; i < 95; i++) {
-      let sum = 0
-      for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) sum += ink[((((i / 16) | 0) * gh + y) * atlas.width + (i % 16) * gw + x) * 4]
-      cov[i] = sum
-    }
-    const top = Math.max(...cov) || 1
-    gl.uniform1fv(this.uni.uCov, cov.map((v) => v / top))
 
     if (cols !== this.cols || rows !== this.rows) {
       this.cols = cols

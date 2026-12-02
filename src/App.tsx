@@ -12,7 +12,7 @@ export default function App() {
   const [paused, setPaused] = useState(false)
   const [stepSec, setStepSec] = useState(DEFAULT_STEP_SEC)
   const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const [look, setLook] = useState(2)
+  const [look, setLook] = useState(1)
   const [error, setError] = useState('')
 
   useEffect(() => {

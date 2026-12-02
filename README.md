@@ -24,8 +24,7 @@ on screen, to try a softer, smoother look. The footer has a `[LOOK:…]` button:
 | Look | What it is |
 | --- | --- |
 | `CRISP` | The product as on `main`: hard glyphs, 30 fps |
-| `SOFT` | The same glyphs, with a blurred copy of the picture laid underneath, bloom on the highlights, each cell's colour eased from frame to frame, and the display's full frame rate |
-| `DOTS` | `SOFT`, but every cell is drawn as round dots whose size follows the weight of the glyph it would have shown |
+| `SOFT` | The same glyphs, with a faint blurred copy of the picture laid underneath, bloom on the highlights, each cell's colour eased from frame to frame, and the display's full frame rate |
 
 The scene, seasons and timing are untouched; everything is in `src/engine/renderer.ts`
 plus the button in `src/App.tsx`.
