@@ -40,9 +40,11 @@ export default function App() {
   const s = SEASONS[season]
 
   return (
-    <div className="app" style={{ '--accent': s.accent } as React.CSSProperties}>
+    <div className="app">
       <main className="stage">
-        <canvas ref={canvas} role="img" aria-label={`ASCII art of the Mumbai waterfront, Gateway of India and Bandra–Worli Sea Link in ${s.name.toLowerCase()}, ${s.time}`} />
+        <div className="pan">
+          <canvas ref={canvas} role="img" aria-label={`ASCII art of the Mumbai waterfront, Gateway of India and Bandra–Worli Sea Link in ${s.name.toLowerCase()}, ${s.time}`} />
+        </div>
         {error && <p className="error">{error}</p>}
         <a className="credit" href="https://github.com/ishan-nerlekar" target="_blank" rel="noreferrer">
           BY ISHAN NERLEKAR

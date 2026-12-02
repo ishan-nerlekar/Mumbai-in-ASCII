@@ -30,12 +30,10 @@ body {
 .app {
   display: flex;
   flex-direction: column;
-  gap: 10px;
   height: 100%;
-  /* Below this the page scrolls instead of dropping the 2 x 2 layout. */
+  /* Below this the page scrolls instead of squeezing the scene. */
   min-width: 980px;
   min-height: 520px;
-  padding: 10px 14px;
 }
 
 .bar {
@@ -44,6 +42,7 @@ body {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 4px 16px;
+  padding: 10px 14px;
   white-space: nowrap;
 }
 
@@ -55,14 +54,14 @@ body {
   position: relative;
   flex: 1;
   min-height: 0;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  /* The frame's tint follows the season on screen. */
-  transition: border-color 2s ease;
 }
 
-.stage canvas {
+.pan {
   position: absolute;
   inset: 0;
+}
+
+.pan canvas {
   width: 100%;
   height: 100%;
   display: block;
@@ -183,7 +182,6 @@ body {
   .stage {
     position: absolute;
     inset: 0;
-    border: 0;
   }
   .bar {
     position: absolute;
@@ -202,7 +200,6 @@ body {
     display: none; /* prompt line, caption */
   }
   .credit {
-    position: fixed; /* the stage scrolls sideways; the credit stays in the corner */
     top: max(8px, env(safe-area-inset-top));
     right: max(8px, env(safe-area-inset-right));
     bottom: auto;
@@ -232,14 +229,13 @@ body {
 
 /* Upright screens: keep the wide composition at full height and let it pan sideways. */
 @media (orientation: portrait) {
-  .stage {
+  .pan {
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
   }
-  .stage canvas {
-    position: static;
+  .pan canvas {
     width: auto;
     min-width: 100%;
     aspect-ratio: 2 / 1;
@@ -247,6 +243,36 @@ body {
   .bar > .pan-hint {
     display: block;
     animation: hint-out 1s 6s forwards; /* shown for a moment, then gone */
+  }
+}
+
+/* iPhone Safari 26+, upright (the class is set in main.tsx). Its glass status bar and toolbar show real
+   page pixels only where the page itself extends behind them, and otherwise the page colour. So the art
+   is made taller than the screen by a guard band at each end, and the page is parked one band down. */
+@media (orientation: portrait) {
+  .ios-glass {
+    --bleed-top: 62px;
+    --bleed-bottom: 136px;
+    height: auto;
+    overflow-y: scroll;
+    overscroll-behavior: none;
+    overflow-anchor: none; /* or the browser re-scrolls the parked page as the app mounts */
+  }
+  .ios-glass body,
+  .ios-glass #root {
+    height: auto;
+  }
+  .ios-glass body {
+    min-height: calc(100dvh + var(--bleed-top));
+    overflow: visible;
+  }
+  .ios-glass .app {
+    margin-top: var(--bleed-top);
+  }
+  .ios-glass .pan {
+    top: calc(-1 * var(--bleed-top));
+    bottom: calc(-1 * var(--bleed-bottom));
+    touch-action: pan-x; /* sideways panning only, so the page stays parked */
   }
 }
 
@@ -259,8 +285,5 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .cursor {
     animation: none;
-  }
-  .stage {
-    transition: none;
   }
 }
