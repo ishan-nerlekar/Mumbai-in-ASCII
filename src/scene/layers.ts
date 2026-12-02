@@ -191,6 +191,7 @@ export function prepare(s: Season, sc: Scene, index: number): Prep {
       case Mat.GateWin: sfg[i] = night ? shade(LIT[4], 1) : shade(C.gate, 0.72); break
       case Mat.GateSide: sfg[i] = shade(C.gate, 0.6); break
       case Mat.GateRoof: sfg[i] = shade(C.gate, night ? 0.4 : 0.55); break
+      case Mat.GateDome: sfg[i] = night ? shade(C.gate, 0.5) : shade(blend(C.gate, [250, 244, 226], 0.6), 0.95); break // pale plaster by day
       case Mat.Dome: sfg[i] = shade(DOME, night ? 0.95 : 0.88); break
       case Mat.Palm: sfg[i] = shade(night ? blend(C.palm, C.shade, 0.5) : C.palm, 0.9); break
       case Mat.Tower: sfg[i] = shade(night ? blend(C.tower, LAMP, 0.55) : C.tower, 1); break

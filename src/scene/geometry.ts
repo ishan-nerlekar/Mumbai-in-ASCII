@@ -33,6 +33,7 @@ export const Mat = {
   GateRoof: 25,
   GateSide: 26,
   RoadFar: 27,
+  GateDome: 28,
 } as const
 
 export const Reg = { Sky: 0, City: 1, Water: 2, Road: 3 } as const
@@ -445,13 +446,14 @@ export function buildScene(cols: number, rows: number): Scene {
 
   // ---- Gateway of India, seen three-quarter from above on its quay. Two faces meet at the
   //      near corner and rise away from it (the long sea front to the right, the short side
-  //      to the left). The sea front has the great pointed arch between two turrets, with a
-  //      smaller arched hall either side; the roof, four turrets and the dome sit on top. ----
+  //      to the left). As built: a taller central block with the great rounded arch between
+  //      two piers, a turret at each of its four corners and a wide low dome on its roof,
+  //      between two lower domed halls whose arches hold a pierced stone screen over a doorway. ----
   {
     const g = Math.max(0.62, Math.min(2.2, cols / 300))
-    const W = Math.round(48 * g), D = Math.round(18 * g), H = Math.max(7, Math.round(rows * 0.135))
+    const W = Math.round(44 * g), D = Math.round(21 * g), H = Math.max(8, Math.round(rows * 0.148))
     const s1 = 0.14, s2 = 0.27 // rows climbed per column along each face
-    const xc = Math.round(cols * 0.125), yc = Math.round(rows * 0.925)
+    const xc = Math.round(cols * 0.125), yc = Math.round(rows * 0.94)
     const quay = Math.round(26 * g)
     const ground = (x: number) => (x >= xc ? yc - (x - xc) * s1 : yc - (xc - x) * s2) + 2
     const onQuay = (x: number, y: number) =>
@@ -468,72 +470,103 @@ export function buildScene(cols: number, rows: number): Scene {
         if ((!onQuay(x, y + 1) || !onQuay(x + 1, y)) && (x + y) % 5 === 0) lights.push({ x, y, kind: 1 })
       }
 
-    const T = Math.max(2, Math.round(2.4 * g)) // turret width
-    // One face at (u across, v up), as bays: turret | hall | turret | great arch | turret | hall | turret.
-    const face = (u: number, v: number, w: number, main: boolean): [string, number] => {
-      const arch = main ? Math.round(w * 0.3) : 0
-      const hall = (w - arch - (main ? 4 : 2) * T) / (main ? 2 : 1)
-      const stops = main ? [T, T + hall, 2 * T + hall, 2 * T + hall + arch, 3 * T + hall + arch, 3 * T + 2 * hall + arch, w] : [T, T + hall, w]
-      let k = 0
-      while (u >= stops[k]) k++
-      if (k % 2 === 0) return ['|#|'[Math.min(2, Math.round(((u - (k ? stops[k - 1] : 0)) / Math.max(1, T - 1)) * 2))], Mat.Gate] // turret shaft
-      if (v >= H - 1) return ['=', Mat.Gate] // cornice
-      if (v === H - 2) return [u % 2 ? '-' : '"', Mat.Gate]
-      const a = stops[k - 1], b = stops[k]
-      const great = main && k === 3
-      const hw = (b - a) / 2 - (great ? 1.5 : Math.max(1.5, (b - a) * 0.22))
-      const ah = Math.round(H * (great ? 0.78 : 0.52))
-      const du = Math.abs(u + 0.5 - (a + b) / 2)
-      const open = v < ah * 0.55 ? hw : hw * Math.max(0, (ah - v) / (ah * 0.45)) // straight jambs, then a pointed head
-      if (du < open) return [' ', Mat.Plaza] // the dark archway
-      if (du < open + 1.2 && v <= ah) return [v < ah * 0.55 ? '|' : u + 0.5 < (a + b) / 2 ? '/' : '\\', Mat.Gate]
-      if (!great && v > ah && v < H - 2) return [(u + v) % 2 ? '#' : '%', Mat.GateSide] // pierced stone screens above the side arches
-      return u % 2 && v % 2 === 0 ? ['n', Mat.GateWin] : [':', Mat.GateSide]
+    const T = Math.max(2, Math.round(W * 0.085)) // the piers at the corners of the central block
+    const Hw = Math.max(6, Math.round(H * 0.76)) // the side halls stop a storey below the central block
+    const TT = Math.round(H * 1.4) // turret tops
+    const bay = Math.round(W * 0.28), uL = Math.round((W - bay - 2 * T) / 2), uR = uL + 2 * T + bay // central block, pier to pier
+    const shaft = (k: number, n: number) => '|#|'[Math.min(2, Math.round((k / Math.max(1, n - 1)) * 2))]
+    // half-width at height v of a rounded, faintly pointed arch: straight jambs up to k, then the head
+    const arc = (v: number, hw: number, ah: number, k: number) => (v < ah * k ? hw : v >= ah ? -1 : hw * (1 - ((v - ah * k) / (ah - ah * k)) ** 2) ** 0.62)
+    // ' ' inside the arch, a glyph on its moulding, '' outside
+    const arched = (du: number, left: boolean, v: number, hw: number, ah: number, k: number): string => {
+      const o = arc(v, hw, ah, k)
+      if (du < o) return ' '
+      if (v > ah || du >= Math.max(o, 0) + Math.max(1.3, arc(v - 1, hw, ah, k) - Math.max(o, 0))) return ''
+      const drop = o - arc(v + 1, hw, ah, k) // how fast the head is closing
+      return o < 0 || drop > 2.2 ? '-' : drop < 0.5 ? '|' : left ? '/' : '\\'
     }
-    const turret = (x: number, yb: number, from: number) => {
-      for (let v = from; v < H + 4; v++)
-        for (let k = 0; k < T; k++) {
-          const cap = v === H + 3
-          const c = cap ? (k === T >> 1 ? 'A' : ' ') : v === H + 2 ? (k === 0 ? '(' : k === T - 1 ? ')' : '#') : '|#|'[Math.min(2, Math.round((k / Math.max(1, T - 1)) * 2))]
-          if (c !== ' ') put(x + k, yb - v, c, Mat.Gate, 1)
+    // One face at (u across, v up). Sea front: hall | pier | great arch | pier | hall. Short side: one hall bay.
+    const face = (u: number, v: number, w: number, main: boolean): [string, number] => {
+      const mid = main && u >= uL && u < uR
+      if (mid && (u < uL + T || u >= uR - T)) return [v % 5 === 4 ? '=' : shaft(u - (u < uL + T ? uL : uR - T), T), Mat.Gate] // banded piers
+      const top = mid ? H : Hw
+      if (v >= top - 1) return ['=', Mat.Gate] // parapet
+      if (mid) {
+        if (v === Hw - 1) return ['T', Mat.Gate] // bracketed balcony under the upper storey
+        if (v >= Hw) return [u % 2 ? 'n' : '|', Mat.GateSide] // upper storey: a row of small screened arches
+      } else {
+        if (v === top - 2) return [u % 2 ? '-' : '"', Mat.Gate] // pierced parapet
+        if (v === top - 3) return ['_', Mat.GateSide] // shadow under the projecting eave
+        if (u === 0 || u === w - 1) return ['|', Mat.Gate] // plain corners: the halls have no turrets
+      }
+      const a = mid ? uL + T : main && u >= uR ? uR : 0, b = mid ? uR - T : main && u < uL ? uL : w
+      const du = Math.abs(u + 0.5 - (a + b) / 2), left = u + 0.5 < (a + b) / 2
+      if (mid) {
+        const c = arched(du, left, v, (b - a) * 0.35, Math.round(H * 0.6), 0.6)
+        if (c) return [c, c === ' ' ? Mat.Plaza : Mat.Gate]
+      } else {
+        // hall arch: a recessed arched panel, pierced screen in its head, a small arched doorway below
+        const hw = Math.max(2.5, (b - a) * 0.21), doorH = Math.max(2, Math.round(Hw * 0.3))
+        const door = arched(du, left, v, hw * 0.5, doorH, 0.6)
+        if (door === ' ') return [' ', Mat.Plaza]
+        const c = arched(du, left, v, hw, Math.round(Hw * 0.66), 0.5)
+        if (c === ' ') return v > doorH + 1 ? [(u + v) % 2 ? '#' : '%', Mat.GateSide] : [door || ':', door ? Mat.Gate : Mat.GateSide]
+        if (c) return [c, Mat.Gate]
+      }
+      return [v % 3 === 2 ? '=' : ':', Mat.Gate] // stone courses
+    }
+    // the part of a turret above the roof: slimmer than its pier, ring balcony, pointed cupola, finial
+    const turret = (x: number, yb: number) => {
+      const n = Math.max(1, T - 2), x0 = x + ((T - n) >> 1)
+      for (let v = H; v < TT; v++) {
+        const below = TT - 1 - v
+        if (below === 0) put(x0 + (n >> 1), yb - v, 'i', Mat.Gate, 1)
+        else if (below === 3 || v === H) for (let k = -1; k <= n; k++) put(x0 + k, yb - v, '=', Mat.Gate, 1)
+        else for (let k = 0; k < n; k++) put(x0 + k, yb - v, below > 2 ? shaft(k, n) : n === 1 ? (below === 1 ? 'A' : '#') : k === 0 ? '(/'[2 - below] : k === n - 1 ? ')\\'[2 - below] : '#', Mat.Gate, 1)
+      }
+    }
+    // a flat roof at height h over the bays u0..u1, running back the full depth
+    const slab = (u0: number, u1: number, h: number) => {
+      for (let u = u0; u <= u1; u++)
+        for (let d = 0; d <= D; d++) {
+          const y = Math.round(yc - u * s1 - d * s2) - h
+          put(xc + u - d, y, d === D ? '_' : y % 2 ? '-' : '=', Mat.GateRoof, 1)
+        }
+    }
+    // a wide, shallow dome sitting on a roof at height h, centred on bay position uc
+    const dome = (uc: number, R: number, h: number) => {
+      for (let u = uc - R; u <= uc + R; u += 0.5)
+        for (let d = D / 2 - R; d <= D / 2 + R; d += 0.5) {
+          const q = ((u - uc) ** 2 + (d - D / 2) ** 2) / (R * R)
+          if (q < 1) put(Math.round(xc + u - d), Math.round(yc - u * s1 - d * s2 - h - R * 0.22 * Math.sqrt(1 - q)), q > 0.72 ? ':' : q > 0.3 ? '%' : '#', Mat.GateDome, 1)
         }
     }
 
     // stepped plinth under both faces
     for (let u = -2; u < W + 2; u++) for (let j = 1; j <= 2; j++) put(xc + u, Math.round(yc - u * s1) + j, '=', Mat.GateSide, 1)
     for (let u = 1; u <= D + 1; u++) for (let j = 1; j <= 2; j++) put(xc - u, Math.round(yc - u * s2) + j, '=', Mat.GateSide, 1)
-    // roof: the parallelogram between the two near top edges and the two far ones
-    const yt = yc - H
-    for (let x = xc - D; x <= xc + W; x++) {
-      const nearY = x >= xc ? yt - (x - xc) * s1 : yt - (xc - x) * s2
-      const farY = x <= xc + W - D ? yt - D * s2 - (x - xc + D) * s1 : yt - W * s1 - (xc + W - x) * s2
-      for (let y = Math.ceil(farY); y < nearY; y++) put(x, y, y === Math.ceil(farY) ? '_' : y % 2 ? '-' : '=', Mat.GateRoof, 1)
-    }
-    turret(xc + W - D - 1, Math.round(yc - W * s1 - D * s2), H) // far corner: only its top shows
-    {
-      // central dome on its drum
-      const r = Math.max(2, Math.round(4 * g))
-      const cx = Math.round(xc + W / 2 - D / 2), cy = Math.round(yt - (W / 2) * s1 - (D / 2) * s2) - 1
-      for (let x = -r; x <= r; x++) put(cx + x, cy, Math.abs(x) === r ? '|' : '=', Mat.Gate, 1)
-      for (let j = 1; j <= r; j++) for (let x = -(r - j); x <= r - j; x++) put(cx + x, cy - j, Math.abs(x) === r - j ? (x < 0 ? '/' : x > 0 ? '\\' : 'A') : '#', Mat.Gate, 1)
-    }
+    // back to front: hall roofs and their domes, the central block standing above them, its roof, back turrets, dome
+    slab(0, W - 1, Hw)
+    for (const uc of [uL / 2, (uR + W) / 2]) dome(uc, Math.min(uL, D) * 0.42, Hw)
+    for (let d = 0; d <= D; d++) for (let v = Hw; v < H; v++) put(xc + uL - d, Math.round(yc - uL * s1 - d * s2) - v, v === H - 1 || v === Hw ? '=' : d % 2 ? 'n' : '|', Mat.GateSide, 1)
+    slab(uL, uR - 1, H)
+    for (const u of [uL, uR - T]) turret(xc + u - D, Math.round(yc - (u + T / 2) * s1 - D * s2))
+    dome((uL + uR) / 2, Math.min(uR - uL, D) * 0.42, H)
     for (let u = 1; u <= D; u++) {
       const yb = Math.round(yc - u * s2)
-      for (let v = 0; v < H; v++) {
+      for (let v = 0; v < Hw; v++) {
         const [c, m] = face(D - u, v, D, false)
         put(xc - u, yb - v, c, m === Mat.Plaza ? m : Mat.GateSide, 1) // the side face sits in shadow
       }
     }
     for (let u = 0; u < W; u++) {
       const yb = Math.round(yc - u * s1)
-      for (let v = 0; v < H; v++) {
+      for (let v = 0; v < (u >= uL && u < uR ? H : Hw); v++) {
         const [c, m] = face(u, v, W, true)
         put(xc + u, yb - v, c, m, 1)
       }
     }
-    const hallW = (W - Math.round(W * 0.3) - 4 * T) / 2
-    turret(xc - D, Math.round(yc - D * s2), H)
-    for (const u of [0, T + hallW, 2 * T + hallW + Math.round(W * 0.3), W - T]) turret(xc + Math.round(u), Math.round(yc - (u + T / 2) * s1), H)
+    for (const u of [uL, uR - T]) turret(xc + u, Math.round(yc - (u + T / 2) * s1))
     for (let u = 4; u < W; u += 6) lights.push({ x: xc + u, y: Math.round(yc - u * s1) + 3, kind: 4 })
   }
 
