@@ -12,6 +12,14 @@ const MIN_COLS = 230
 const MAX_COLS = 640
 const FRAME_MS = 30 // ~30 fps is plenty for a character grid
 
+/** EXPERIMENT (branch experiment/smooth-look). How the cell grid is put on screen:
+ *  CRISP = the product as it is: hard glyphs, 30 fps.
+ *  SOFT  = same glyphs, plus a blurred copy of the picture underneath, bloom on the
+ *          highlights, colours eased from frame to frame, and the display's full frame rate.
+ *  DOTS  = SOFT, but every cell becomes round dots whose size follows the glyph's weight. */
+export const LOOKS = ['CRISP', 'SOFT', 'DOTS'] as const
+const EASE_SEC = 0.07 // how quickly a cell's colour catches up with the simulation
+
 const VERT = `#version 300 es
 layout(location = 0) in vec2 p;
 void main() { gl_Position = vec4(p, 0., 1.); }`
@@ -20,6 +28,8 @@ const FRAG = `#version 300 es
 precision highp float;
 uniform sampler2D uFg, uBg, uAtlas;
 uniform vec2 uGrid, uRes, uPad;
+uniform int uLook;
+uniform float uCov[96]; // how much ink each glyph carries, 0..1
 out vec4 o;
 void main() {
   vec2 c = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uRes * uGrid;
@@ -33,12 +43,37 @@ void main() {
   ivec2 hi = ivec2(uGrid) - 1;
   vec3 halo = texelFetch(uFg, clamp(cell + ivec2(1, 0), ivec2(0), hi), 0).rgb + texelFetch(uFg, clamp(cell - ivec2(1, 0), ivec2(0), hi), 0).rgb
             + texelFetch(uFg, clamp(cell + ivec2(0, 1), ivec2(0), hi), 0).rgb + texelFetch(uFg, clamp(cell - ivec2(0, 1), ivec2(0), hi), 0).rgb;
-  o = vec4(mix(bg + fg.rgb * .05 + halo * .022, fg.rgb, a), 1.);
+  vec3 col = mix(bg + fg.rgb * .05 + halo * .022, fg.rgb, a);
+  if (uLook == 0) { o = vec4(col, 1.); return; }
+  if (uLook == 2) {
+    // dot matrix: two dots per cell vertically so they come out round; colour is interpolated
+    // between rows, size follows the weight of the glyph the cell would have shown
+    vec2 dg = uGrid * vec2(1., 2.);
+    vec2 d = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uRes * dg;
+    vec2 centre = (floor(d) + .5) / dg;
+    vec3 ink = texture(uFg, centre).rgb;
+    float cov = uCov[int(code)];
+    float m = smoothstep(.2, -.2, length((fract(d) - .5) * 2.) - mix(.45, 1., sqrt(cov)));
+    col = mix(texture(uBg, centre).rgb, ink * mix(.62, 1.02, cov), m);
+  }
+  // a soft copy of the picture laid under the marks fills the dark between them...
+  vec2 uv = c / uGrid, px = 1. / uGrid;
+  vec3 haze = texture(uFg, uv).rgb * .28;
+  for (int k = 0; k < 8; k++) {
+    float an = float(k) * .7854;
+    haze += texture(uFg, uv + vec2(cos(an) * 2.2, sin(an) * 1.3) * px * (k % 2 == 0 ? 1. : 1.8)).rgb * .09;
+  }
+  col = 1. - (1. - col) * (1. - haze * .34);
+  // ...and the brightest parts glow a little
+  col += max(haze - .45, 0.) * .4;
+  o = vec4(col, 1.);
 }`
 
 export class Engine {
   readonly rot = createRotation()
   reduced = false
+  /** Index into LOOKS. */
+  look = 2
   /** Called (at most once per step) when the season on screen changes. */
   onSeason?: (season: number) => void
 
@@ -49,6 +84,7 @@ export class Engine {
   private preps: Prep[] = []
   private bufs: Buf[] = []
   private mix!: Buf
+  private disp!: Buf // what is on screen: eases towards the simulation in the soft looks
   private cols = 0
   private rows = 0
   private raf = 0
@@ -75,12 +111,12 @@ export class Engine {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW) // one big triangle
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    for (const name of ['uGrid', 'uRes', 'uPad']) this.uni[name] = gl.getUniformLocation(prog, name)
+    for (const name of ['uGrid', 'uRes', 'uPad', 'uLook', 'uCov']) this.uni[name] = gl.getUniformLocation(prog, name)
     ;['uFg', 'uBg', 'uAtlas'].forEach((name, unit) => {
       const tex = gl.createTexture()!
       gl.activeTexture(gl.TEXTURE0 + unit)
       gl.bindTexture(gl.TEXTURE_2D, tex)
-      const filter = unit === 2 ? gl.LINEAR : gl.NEAREST
+      const filter = gl.LINEAR // cell textures are read exactly with texelFetch and smoothly for the haze
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter)
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
@@ -142,6 +178,16 @@ export class Engine {
     gl.uniform2f(this.uni.uRes, W, H)
     gl.uniform2f(this.uni.uGrid, cols, rows)
     gl.uniform2f(this.uni.uPad, 0.5 / gw, 0.5 / gh)
+    // ink coverage of each glyph, measured from the atlas, relative to the heaviest
+    const ink = ctx.getImageData(0, 0, atlas.width, atlas.height).data
+    const cov = new Float32Array(96)
+    for (let i = 0; i < 95; i++) {
+      let sum = 0
+      for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) sum += ink[((((i / 16) | 0) * gh + y) * atlas.width + (i % 16) * gw + x) * 4]
+      cov[i] = sum
+    }
+    const top = Math.max(...cov) || 1
+    gl.uniform1fv(this.uni.uCov, cov.map((v) => v / top))
 
     if (cols !== this.cols || rows !== this.rows) {
       this.cols = cols
@@ -150,6 +196,7 @@ export class Engine {
       this.preps = SEASONS.map((s, i) => prepare(s, this.scene, i))
       this.bufs = [makeBuf(cols * rows), makeBuf(cols * rows)]
       this.mix = makeBuf(cols * rows)
+      this.disp = makeBuf(cols * rows)
       for (const unit of [0, 1]) {
         gl.activeTexture(gl.TEXTURE0 + unit)
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
@@ -160,16 +207,16 @@ export class Engine {
   private frame = (now: number): void => {
     this.raf = requestAnimationFrame(this.frame)
     const ms = now - this.last
-    if (ms < (this.reduced ? 120 : FRAME_MS)) return
+    if (ms < (this.reduced ? 120 : this.look ? 0 : FRAME_MS)) return // the soft looks run at the display's frame rate
     this.last = now
     // The seasonal phase follows real elapsed time, however late this frame is.
     advance(this.rot, ms / 1000)
     // Ambient motion just carries on from where it was.
     this.t += Math.min(ms / 1000, 0.25) * (this.reduced ? 0.15 : 1)
-    this.draw()
+    this.draw(ms / 1000)
   }
 
-  private draw(): void {
+  private draw(dt = 1): void {
     if (!this.cols) return
     const { gl } = this
     const pos = this.rot.pos
@@ -187,6 +234,17 @@ export class Engine {
       this.morph(out, this.bufs[1], blend * blend * blend * (blend * (blend * 6 - 15) + 10))
       out = this.mix
     }
+    if (this.look && !this.reduced) {
+      // ease every cell's colours towards the simulation, so nothing pops from one cell to the next
+      const k = 1 - Math.exp(-dt / EASE_SEC)
+      const { disp } = this
+      for (let i = 0, n = this.cols * this.rows; i < n; i++) {
+        disp.fg[i] = (out.fg[i] & 0xff000000) | mixP(disp.fg[i], out.fg[i], k)
+        disp.bg[i] = mixP(disp.bg[i], out.bg[i], k)
+      }
+      out = disp
+    }
+    gl.uniform1i(this.uni.uLook, this.look)
     gl.activeTexture(gl.TEXTURE0)
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, this.cols, this.rows, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(out.fg.buffer))
     gl.activeTexture(gl.TEXTURE1)

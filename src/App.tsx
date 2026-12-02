@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Engine } from './engine/renderer'
+import { Engine, LOOKS } from './engine/renderer'
 import { DEFAULT_STEP_SEC, goTo, setAuto, step } from './engine/rotation'
 import { SEASONS } from './scene/seasons'
 
@@ -12,6 +12,7 @@ export default function App() {
   const [paused, setPaused] = useState(false)
   const [stepSec, setStepSec] = useState(DEFAULT_STEP_SEC)
   const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [look, setLook] = useState(2)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -33,7 +34,8 @@ export default function App() {
     e.rot.paused = paused
     e.rot.stepSec = stepSec
     e.reduced = reduced
-  }, [auto, paused, stepSec, reduced])
+    e.look = look
+  }, [auto, paused, stepSec, reduced, look])
 
   const s = SEASONS[season]
   const status = !auto ? 'MANUAL' : paused ? 'PAUSED' : 'RUNNING'
@@ -81,6 +83,9 @@ export default function App() {
             STEP
             <input type="range" min={4} max={40} step={1} value={stepSec} onChange={(e) => setStepSec(Number(e.target.value))} aria-label="Seconds per season" />
           </label>
+          <button onClick={() => setLook((look + 1) % LOOKS.length)} title="Experiment: how the grid is drawn. CRISP is the current product.">
+            [LOOK:{LOOKS[look]}]
+          </button>
           <button aria-pressed={reduced} onClick={() => setReduced(!reduced)} title="Reduced motion">
             [MOTION:{reduced ? 'LOW' : 'FULL'}]
           </button>
