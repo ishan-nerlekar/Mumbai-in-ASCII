@@ -80,9 +80,10 @@ export interface Scene {
   bid: Uint8Array
   /** Road centre line, near to far: position, half-width (columns) and distance in road-widths. */
   path: { x: Float32Array; y: Float32Array; hw: Float32Array; s: Float32Array }
-  /** The road in front of the Taj: rows y and y + 1, columns 0..x1. */
-  prom: { y: number; x1: number }
-  /** The flag over the Gateway: top-left cell and width. It is three rows tall. */
+  /** The road in front of the Taj: rows y and y + 1 along columns 0..x1, a quarter turn about
+   *  (x1, y - 1.6), then the street inland: left column and width of each row from y - 2 upward. */
+  prom: { y: number; x1: number; sx: number[]; sw: number[] }
+  /** The flag over the Gateway: top-left cell at rest, and width. It is three rows tall. */
   flag: { x: number; y: number; w: number }
   /** Boats at anchor: size 0 (far, tiny) .. 3 (near, detailed). */
   boats: Boat[]
@@ -422,7 +423,7 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
       put(x, y, x < cols * 0.62 ? '=' : '_', Mat.Shore, 1)
       break
     }
-  let prom = { y: 0, x1: -1 }
+  let prom: Scene['prom'] = { y: 0, x1: -1, sx: [], sw: [] }
   let flag = { x: 0, y: 0, w: 0 }
   {
     // The Taj Mahal Palace: a long lit facade of bays under red domes, with its tower block beside it
@@ -447,7 +448,7 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
     for (let x = x0; x < x0 + W; x += 2) lights.push({ x, y: base, kind: 4 })
     // The promenade between the hotel and the sea: two lanes of road, a pavement with people on it,
     // then the parapet of the sea wall with its lamps.
-    prom = { y: base + 1, x1: Math.min(cols - 1, x0 + W + 2 + Math.round(9 * kx) + 3) }
+    prom = { y: base + 1, x1: Math.min(cols - 1, x0 + W + 2 + Math.round(9 * kx) + 3), sx: [], sw: [] }
     for (let x = 0; x <= prom.x1; x++) {
       for (let j = 1; j <= 4; j++) reg[(base + j) * cols + x] = Reg.City
       put(x, base + 1, ' ', Mat.Road, 1)
@@ -475,9 +476,10 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
     for (let v = 1, up = Math.round(H * 1.7); v <= up; v++) {
       const w = v < up * 0.45 ? 4 : v < up * 0.75 ? 3 : 2 // narrower as it recedes
       for (let k = 0; k < w; k++) put(cx + 2 + (v >> 2) + k, base - v, ' ', Mat.Road, 1)
+      prom.sx.push(cx + 2 + (v >> 2))
+      prom.sw.push(w)
       if (v % 3 === 0) lights.push({ x: cx + 2 + (v >> 2) + w, y: base - v, kind: 1 })
     }
-    prom.x1 += 3 // cars run on to the corner before they turn out of sight
   }
 
   // Rajabai Clock Tower, standing over the old Fort district behind the Taj
@@ -612,9 +614,9 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
     // the flagpole rising from the crown of the central dome; the flag itself is drawn live
     const poleX = Math.round(xc + (uL + uR) / 2 - D / 2)
     const crown = Math.round(yc - ((uL + uR) / 2) * s1 - (D / 2) * s2 - H - Math.min(uR - uL, D) * 0.42 * 0.22)
-    const poleTop = crown - Math.round(H * 0.34) // short enough to stay clear of the promenade behind it
+    const poleTop = crown - Math.round(H * 0.4) // short enough to stay clear of the promenade behind it
     for (let y = crown - 1; y >= poleTop; y--) put(poleX, y, '|', Mat.Gate, 1)
-    flag = { x: poleX + 1, y: poleTop, w: Math.max(3, Math.round(3.6 * g)) }
+    flag = { x: poleX + 1, y: poleTop + 1, w: Math.max(5, Math.round(6 * g)) } // a row of headroom for the ripple
     for (let u = 4; u < W; u += 6) lights.push({ x: xc + u, y: Math.round(yc - u * s1) + 3, kind: 4 })
   }
 

@@ -684,24 +684,41 @@ export function renderSeason(p: Prep, t: number, o: Buf, calm: boolean): void {
       }
     }
 
-  // --- the tricolour over the Gateway: saffron, white with the navy wheel, green, rippling in the breeze ---
-  for (let row = 0; row < 3; row++)
-    for (let c = 0, len = sc.flag.w + (Math.sin(t * 2.6) > 0.3 ? 1 : 0); c < len; c++) {
-      const i = (sc.flag.y + row) * cols + sc.flag.x + c
-      const col = FLAG[row], dim = p.night ? 0.7 : 1
+  // --- the tricolour over the Gateway: a wave runs out along it from the pole, lifting and dropping
+  //     the cloth more towards the free end, and each fold catches the light as it passes ---
+  for (let c = 0; c < sc.flag.w; c++) {
+    const ph = c * 0.8 - t * 5.5 // one long fold across the flag at a time
+    const lift = Math.round(Math.sin(ph) * Math.min(1, c / 3))
+    const light = (p.night ? 0.7 : 1) * (0.84 + 0.2 * Math.cos(ph))
+    for (let row = 0; row < 3; row++) {
+      const i = (sc.flag.y + row + lift) * cols + sc.flag.x + c
       const wheel = row === 1 && c === sc.flag.w >> 1
-      o.fg[i] = wheel ? LOWER_O | shade([20, 40, 150], dim) : (wrap(c - Math.floor(t * 5) + row, 3) < 1 ? TILDE : EQ) | shade(col, dim)
-      o.bg[i] = shade(col, dim * (wheel ? 0.9 : 0.55))
+      o.fg[i] = wheel ? LOWER_O | shade([20, 40, 150], light) : (Math.cos(ph) > 0.3 ? EQ : TILDE) | shade(FLAG[row], light)
+      o.bg[i] = shade(FLAG[row], light * (wheel ? 0.9 : 0.6))
     }
+  }
 
-  // --- the promenade in front of the Taj: cars passing between the hotel and the sea wall ---
-  for (let k = 0; k < 10; k++) {
-    const right = k & 1, span = sc.prom.x1 + 6
-    const x = Math.round(wrap((right ? 1 : -1) * t * (4 + 3 * hash2(k, 5)) + hash2(k, 6) * span, span)) - 3
-    const row = (sc.prom.y + right) * cols
-    for (const [cx, lead] of [[x + right, 1], [x + 1 - right, 0]]) {
-      if (cx < 0 || cx > sc.prom.x1 || sc.mat[row + cx] !== Mat.Road) continue
-      o.fg[row + cx] = p.night ? LOWER_O | shade(lead ? HEAD : BEACON, 0.95) : HASH | shade(SPARK[k % 5], 0.9) // lights after dark, paintwork by day
+  // --- the promenade in front of the Taj: cars run along the sea wall, round the corner and up the
+  //     street inland, and others come back down the other lane ---
+  const pr = sc.prom, lead1 = pr.x1 + 3, street = pr.sx.length
+  for (let k = 0; k < 12; k++) {
+    const out = k & 1, rad = out ? 4.7 : 2.9, arc = (rad * Math.PI) / 2 // the outer lane goes out, the inner comes back
+    const run = lead1 + arc + street * 1.8 // the whole way, in columns
+    const at = wrap(t * (5 + 3 * hash2(k, 5)) + hash2(k, 6) * run, run)
+    for (const lead of [0, 1]) {
+      let d = out ? at : run - at // distance from the left edge of the screen
+      if (!lead) d += (out ? -1 : 1) * (d < lead1 ? 1 : 1.8) // the tail lights follow a car's length behind
+      let x: number, y: number
+      if (d < lead1) (x = d - 3), (y = pr.y + out)
+      else if (d < lead1 + arc) (x = pr.x1 + rad * Math.sin((d - lead1) / rad)), (y = pr.y - 1.6 + (rad * Math.cos((d - lead1) / rad)) / 1.8)
+      else {
+        const v = Math.min(street - 1, Math.floor((d - lead1 - arc) / 1.8))
+        x = pr.sx[v] + (out ? pr.sw[v] - 1 : pr.sw[v] > 2 ? 1 : 0)
+        y = pr.y - 2 - v
+      }
+      const i = Math.round(y) * cols + Math.round(x)
+      if (x < 0 || sc.mat[i] !== Mat.Road) continue
+      o.fg[i] = p.night ? LOWER_O | shade(lead ? HEAD : BEACON, 0.95) : HASH | shade(SPARK[k % 5], 0.9) // lights after dark, paintwork by day
     }
   }
 
