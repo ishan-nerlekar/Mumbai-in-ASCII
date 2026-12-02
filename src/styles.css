@@ -192,45 +192,75 @@ body {
   color: var(--dim);
 }
 
-/* Phones, tablets and small windows: drop the desktop minimum size, trim the chrome, enlarge touch targets. */
+/* Phones, tablets and small windows: the art fills the screen. All that is left of the chrome floats
+   over it: the season on show, pause, and the two season arrows. */
 @media (max-width: 979px), (max-height: 520px) {
   :root {
     font-size: 12px;
   }
   .app {
+    display: block;
+    position: relative;
     min-width: 0;
     min-height: 0;
     height: 100dvh; /* the part of the screen the browser's own bars leave free */
-    gap: 6px;
-    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
-      max(10px, env(safe-area-inset-left));
+    padding: 0;
+  }
+  .stage {
+    position: absolute;
+    inset: 0;
+    border: 0;
   }
   .bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    z-index: 1;
     justify-content: center;
+    pointer-events: none; /* touches fall through to the art, except on the buttons */
   }
-  .bar > .dim,
-  .prompt {
+  header.bar {
+    top: 0;
+    justify-content: flex-start;
+    padding: max(8px, env(safe-area-inset-top)) 10px 0 max(10px, env(safe-area-inset-left));
+  }
+  footer.bar {
+    bottom: 0;
+    padding: 26px 10px max(6px, env(safe-area-inset-bottom));
+    background: linear-gradient(transparent, rgb(5 7 10 / 0.7));
+  }
+  .bar > span {
+    display: none; /* title, tagline, prompt line, caption */
+  }
+  .seasons button {
     display: none;
+    padding: 3px 8px;
+    background: rgb(5 7 10 / 0.5);
   }
-  .seasons,
-  .controls {
-    flex-wrap: wrap;
-    justify-content: center;
+  .seasons button[aria-current='true'] {
+    display: block;
   }
-  .seasons,
-  .controls {
-    gap: 0 2px;
-  }
-  .seasons button,
-  .controls button {
-    padding: 10px 6px;
-  }
-}
-
-/* Narrow phones: season names only, so the four fit on two lines. */
-@media (max-width: 480px) {
   .seasons button small {
     display: none;
+  }
+  .controls {
+    gap: 0 10px;
+    pointer-events: auto;
+  }
+  .controls > :nth-child(1),
+  .controls > :nth-child(n + 5) {
+    display: none; /* mode, step, look and motion stay desktop-only */
+  }
+  .controls > :nth-child(3) {
+    order: -1; /* [<] [PAUSE] [>] */
+  }
+  .controls button {
+    padding: 10px 12px;
+    color: color-mix(in srgb, var(--text) 80%, transparent);
+  }
+  .controls button,
+  .pan-hint {
+    text-shadow: 0 0 4px var(--bg), 0 0 2px var(--bg); /* stays readable over busy art */
   }
 }
 
@@ -248,8 +278,15 @@ body {
     min-width: 100%;
     aspect-ratio: 2 / 1;
   }
-  .pan-hint {
+  .bar > .pan-hint {
     display: block;
+    animation: hint-out 1s 6s forwards; /* shown for a moment, then gone */
+  }
+}
+
+@keyframes hint-out {
+  to {
+    opacity: 0;
   }
 }
 
