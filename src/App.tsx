@@ -83,7 +83,7 @@ export default function App() {
             STEP
             <input type="range" min={4} max={40} step={1} value={stepSec} onChange={(e) => setStepSec(Number(e.target.value))} aria-label="Seconds per season" />
           </label>
-          <button onClick={() => setLook((look + 1) % LOOKS.length)} title="Experiment: how the grid is drawn. CRISP is the current product.">
+          <button onClick={() => setLook((look + 1) % LOOKS.length)} title="How the grid is drawn: SOFT adds glow and smoother motion, CRISP is plain glyphs.">
             [LOOK:{LOOKS[look]}]
           </button>
           <button aria-pressed={reduced} onClick={() => setReduced(!reduced)} title="Reduced motion">

@@ -12,8 +12,8 @@ const MIN_COLS = 230
 const MAX_COLS = 640
 const FRAME_MS = 30 // ~30 fps is plenty for a character grid
 
-/** EXPERIMENT (branch experiment/smooth-look). How the cell grid is put on screen:
- *  CRISP = the product as it is: hard glyphs, 30 fps.
+/** How the cell grid is put on screen:
+ *  CRISP = hard glyphs, 30 fps.
  *  SOFT  = same glyphs, plus a faint blurred copy of the picture underneath, bloom on the
  *          highlights, colours eased from frame to frame, and the display's full frame rate. */
 export const LOOKS = ['CRISP', 'SOFT'] as const

@@ -16,18 +16,14 @@ Started from `MUMBAI_EXE_BUILD_PROMPT.md` and the reference images in this folde
 The brief describes a 2 × 2 grid; this version deliberately uses a single scene
 instead, composed after an aerial night photograph of the bay.
 
-## Experiment on this branch (`experiment/smooth-look`)
+## Looks
 
-`main` is the product as it stands. This branch only changes how the cell grid is put
-on screen, to try a softer, smoother look. The footer has a `[LOOK:…]` button:
+The footer has a `[LOOK:…]` button for how the cell grid is put on screen:
 
 | Look | What it is |
 | --- | --- |
-| `CRISP` | The product as on `main`: hard glyphs, 30 fps |
-| `SOFT` | The same glyphs, with a faint blurred copy of the picture laid underneath, bloom on the highlights, each cell's colour eased from frame to frame, and the display's full frame rate |
-
-The scene, seasons and timing are untouched; everything is in `src/engine/renderer.ts`
-plus the button in `src/App.tsx`.
+| `CRISP` | Hard glyphs, 30 fps |
+| `SOFT` (default) | The same glyphs, with a faint blurred copy of the picture laid underneath, bloom on the highlights, each cell's colour eased from frame to frame, and the display's full frame rate |
 
 ## Run
 
