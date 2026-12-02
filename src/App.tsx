@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Engine, LOOKS } from './engine/renderer'
-import { DEFAULT_STEP_SEC, goTo, setAuto, step } from './engine/rotation'
+import { DEFAULT_STEP_SEC, setAuto, step } from './engine/rotation'
 import { SEASONS } from './scene/seasons'
 
 export default function App() {
@@ -38,25 +38,9 @@ export default function App() {
   }, [auto, paused, stepSec, reduced, look])
 
   const s = SEASONS[season]
-  const status = !auto ? 'MANUAL' : paused ? 'PAUSED' : 'RUNNING'
 
   return (
     <div className="app" style={{ '--accent': s.accent } as React.CSSProperties}>
-      <header className="bar">
-        <span>
-          MUMBAI.EXE <span className="dim">[{status}]</span> <span key={s.id} className="clock">{s.time}</span>
-        </span>
-        <nav className="seasons" aria-label="Season">
-          {SEASONS.map((x, i) => (
-            <button key={x.id} aria-current={i === season} style={{ '--c': x.accent } as React.CSSProperties} onClick={() => engine.current && goTo(engine.current.rot, i)}>
-              {x.name}
-              <small>| {x.temp} |</small>
-            </button>
-          ))}
-        </nav>
-        <span className="dim">SAME CITY. DIFFERENT SEASONS.</span>
-      </header>
-
       <main className="stage">
         <canvas ref={canvas} role="img" aria-label={`ASCII art of the Mumbai waterfront, Gateway of India and Bandra–Worli Sea Link in ${s.name.toLowerCase()}, ${s.time}`} />
         {error && <p className="error">{error}</p>}

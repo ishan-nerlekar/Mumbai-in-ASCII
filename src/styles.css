@@ -76,49 +76,6 @@ body {
   margin: 0;
 }
 
-.seasons {
-  display: flex;
-  gap: 6px;
-}
-
-.seasons button {
-  font: inherit;
-  letter-spacing: inherit;
-  color: var(--dim);
-  background: none;
-  border: 0;
-  padding: 2px 10px;
-  cursor: pointer;
-  transition: color 1.2s ease;
-}
-
-.seasons button small {
-  font-size: inherit;
-  margin-left: 0.8em;
-  opacity: 0.55;
-}
-
-.seasons button:hover,
-.seasons button[aria-current='true'] {
-  color: var(--c);
-}
-
-.seasons :focus-visible {
-  outline: 1px solid var(--text);
-}
-
-.clock {
-  margin-left: 0.8em;
-  color: var(--accent);
-  animation: label-in 3s ease both;
-}
-
-@keyframes label-in {
-  from {
-    opacity: 0;
-  }
-}
-
 .prompt b {
   color: var(--prompt);
   font-weight: 500;
@@ -236,9 +193,6 @@ body {
     justify-content: center;
     pointer-events: none; /* touches fall through to the art, except on the buttons */
   }
-  header.bar {
-    display: none;
-  }
   footer.bar {
     bottom: 0;
     padding: 26px 10px max(6px, env(safe-area-inset-bottom));
@@ -303,12 +257,10 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cursor,
-  .clock {
+  .cursor {
     animation: none;
   }
-  .stage,
-  .seasons button {
+  .stage {
     transition: none;
   }
 }

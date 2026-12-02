@@ -46,7 +46,6 @@ npm test          # season-timing self-check
 
 | Control | What it does |
 | --- | --- |
-| Season names (header) | Dissolve forward to that season (about 3 s per season passed) |
 | `[AUTO]` / `[MANUAL]` | Automatic cycle, or hold the season until you change it |
 | `[PAUSE]` / `[RESUME]` | Freeze / continue the automatic cycle (weather, water and traffic keep moving) |
 | `[<]` `[>]` | Previous / next season |
