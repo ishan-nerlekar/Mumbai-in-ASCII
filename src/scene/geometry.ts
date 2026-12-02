@@ -609,10 +609,12 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
       }
     }
     for (const u of [uL, uR - T]) turret(xc + u, Math.round(yc - (u + T / 2) * s1))
-    // the flagpole over the great arch, taller than the turrets; the flag itself is drawn live
-    const poleTop = Math.round(yc - (W / 2) * s1) - H - Math.round(H * 0.62)
-    for (let y = Math.round(yc - (W / 2) * s1) - H; y >= poleTop; y--) put(xc + (W >> 1), y, '|', Mat.Gate, 1)
-    flag = { x: xc + (W >> 1) + 1, y: poleTop, w: Math.max(3, Math.round(3.6 * g)) }
+    // the flagpole rising from the crown of the central dome; the flag itself is drawn live
+    const poleX = Math.round(xc + (uL + uR) / 2 - D / 2)
+    const crown = Math.round(yc - ((uL + uR) / 2) * s1 - (D / 2) * s2 - H - Math.min(uR - uL, D) * 0.42 * 0.22)
+    const poleTop = crown - Math.round(H * 0.34) // short enough to stay clear of the promenade behind it
+    for (let y = crown - 1; y >= poleTop; y--) put(poleX, y, '|', Mat.Gate, 1)
+    flag = { x: poleX + 1, y: poleTop, w: Math.max(3, Math.round(3.6 * g)) }
     for (let u = 4; u < W; u += 6) lights.push({ x: xc + u, y: Math.round(yc - u * s1) + 3, kind: 4 })
   }
 
