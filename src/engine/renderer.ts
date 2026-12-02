@@ -134,7 +134,8 @@ export class Engine {
     const w = canvas.clientWidth
     const h = canvas.clientHeight
     if (!w || !h) return
-    const dpr = Math.min(window.devicePixelRatio || 1, 3)
+    // touch devices have very dense screens and modest GPUs: at most 2 device px per CSS px, and ~4.5 MP in all
+    const dpr = Math.min(window.devicePixelRatio || 1, matchMedia('(pointer: coarse)').matches ? Math.min(2, Math.sqrt(4.5e6 / (w * h))) : 3)
     const W = Math.round(w * dpr)
     const H = Math.round(h * dpr)
     const cols = Math.max(MIN_COLS, Math.min(MAX_COLS, Math.round(w / CELL_W)))

@@ -185,6 +185,74 @@ body {
   accent-color: var(--dim);
 }
 
+.pan-hint {
+  display: none;
+  width: 100%;
+  text-align: center;
+  color: var(--dim);
+}
+
+/* Phones, tablets and small windows: drop the desktop minimum size, trim the chrome, enlarge touch targets. */
+@media (max-width: 979px), (max-height: 520px) {
+  :root {
+    font-size: 12px;
+  }
+  .app {
+    min-width: 0;
+    min-height: 0;
+    height: 100dvh; /* the part of the screen the browser's own bars leave free */
+    gap: 6px;
+    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
+  }
+  .bar {
+    justify-content: center;
+  }
+  .bar > .dim,
+  .prompt {
+    display: none;
+  }
+  .seasons,
+  .controls {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .seasons,
+  .controls {
+    gap: 0 2px;
+  }
+  .seasons button,
+  .controls button {
+    padding: 10px 6px;
+  }
+}
+
+/* Narrow phones: season names only, so the four fit on two lines. */
+@media (max-width: 480px) {
+  .seasons button small {
+    display: none;
+  }
+}
+
+/* Upright screens: keep the wide composition at full height and let it pan sideways. */
+@media (orientation: portrait) {
+  .stage {
+    overflow-x: auto;
+    overflow-y: hidden;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+  .stage canvas {
+    position: static;
+    width: auto;
+    min-width: 100%;
+    aspect-ratio: 2 / 1;
+  }
+  .pan-hint {
+    display: block;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cursor,
   .clock {

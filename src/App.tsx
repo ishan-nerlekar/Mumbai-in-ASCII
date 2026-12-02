@@ -66,6 +66,7 @@ export default function App() {
         <span className="prompt">
           <b>mumbai@terminal:~$</b> seasons --city mumbai<span className="cursor" />
         </span>
+        <span className="pan-hint">&larr; SWIPE THE CITY &rarr;</span>
         <div className="controls" role="group" aria-label="Season cycle controls">
           <button aria-pressed={auto} onClick={() => setAutoMode(!auto)} title="Automatic / manual mode">
             [{auto ? 'AUTO' : 'MANUAL'}]
