@@ -108,35 +108,80 @@ const FACADE: ((dx: number, dy: number) => string)[] = [
   (dx, dy) => (dy % 2 ? '%' : dx % 2 ? ':' : '.'),
 ]
 
-// Horizon skyline. crown: 0 flat, 1 tapering spire, 2 rounded cap, 3 slanted sail, 4 stepped crown + mast,
-// 5 lotus crown, 7 Antilia's stacked floors. h is in rows at a 30-row sky.
-const SKYLINE: { fx: number; w: number; h: number; style: number; crown: number; twin?: boolean }[] = [
-  { fx: 0.05, w: 5, h: 6, style: 2, crown: 0 }, // Air India Building, Nariman Point
-  { fx: 0.072, w: 3, h: 7, style: 0, crown: 0 }, // Express Towers
-  { fx: 0.09, w: 5, h: 8, style: 5, crown: 0 }, // Oberoi / Trident
-  { fx: 0.122, w: 4, h: 8, style: 6, crown: 2 }, // Phiroze Jeejeebhoy Towers (stock exchange)
-  { fx: 0.152, w: 3, h: 10, style: 0, crown: 0 }, // World Trade Centre, Cuffe Parade
-  { fx: 0.182, w: 4, h: 8, style: 0, crown: 7 }, // Antilia
-  { fx: 0.213, w: 3, h: 16, style: 1, crown: 4 }, // Nathani Heights
-  { fx: 0.248, w: 3, h: 16, style: 3, crown: 1, twin: true }, // The Imperial I & II
-  { fx: 0.298, w: 3, h: 17, style: 0, crown: 3 }, // Piramal Aranya Arav
-  { fx: 0.332, w: 2, h: 19, style: 5, crown: 0, twin: true }, // Lokhandwala Minerva
-  { fx: 0.372, w: 2, h: 15, style: 1, crown: 0, twin: true }, // One Avighna Park
-  { fx: 0.404, w: 3, h: 17, style: 4, crown: 5 }, // Omkar 1973 A
-  { fx: 0.421, w: 3, h: 16, style: 4, crown: 5 }, // Omkar 1973 B
-  { fx: 0.438, w: 3, h: 14, style: 4, crown: 5 }, // Omkar 1973 C
-  { fx: 0.468, w: 4, h: 20, style: 3, crown: 4 }, // Palais Royale
-  { fx: 0.503, w: 3, h: 18, style: 5, crown: 2 }, // World One
-  { fx: 0.521, w: 3, h: 13, style: 5, crown: 2 }, // World Crest
-  { fx: 0.538, w: 3, h: 15, style: 5, crown: 2 }, // World View
-  { fx: 0.56, w: 2, h: 14, style: 0, crown: 3 }, // Lodha The Park (four slabs)
-  { fx: 0.573, w: 2, h: 14, style: 0, crown: 3 },
-  { fx: 0.586, w: 2, h: 14, style: 0, crown: 3 },
-  { fx: 0.599, w: 2, h: 14, style: 0, crown: 3 },
-  { fx: 0.62, w: 3, h: 15, style: 1, crown: 0 }, // Ahuja Towers
-  { fx: 0.643, w: 3, h: 16, style: 7, crown: 0 }, // Three Sixty West B
-  { fx: 0.66, w: 3, h: 15, style: 7, crown: 0 }, // Three Sixty West A
-  { fx: 0.68, w: 3, h: 14, style: 2, crown: 4 }, // Four Seasons Private Residences
+// Silhouettes for the skyline. Each answers, for a point u across the tower (-1..1) and v down it
+// (0 = top, 1 = ground): ' ' for sky, 'w' for a windowed face, 's' for a shaded recess, 'r' for a
+// red roof, or the glyph of a solid part. e is one cell's width in u, dv one row's height in v.
+type Shape = (u: number, v: number, e: number, dv: number) => string
+// ' ' outside a half-width, a glyph on its edge, '' inside
+const rim = (u: number, half: number, e: number, l = '/', r = '\\') => (Math.abs(u) > half ? ' ' : Math.abs(u) > half - e ? (u < 0 ? l : r) : '')
+const SHAPES: Record<string, Shape> = {
+  slab: () => 'w',
+  // a stepped crown under a mast
+  crown: (u, v, e) => (v < 0.05 ? (Math.abs(u) < e * 0.6 ? '|' : ' ') : v < 0.09 ? (Math.abs(u) < 0.4 ? '#' : ' ') : v < 0.13 ? (Math.abs(u) < 0.72 ? '#' : ' ') : 'w'),
+  // a rounded glass top
+  rounded: (u, v, e) => (v < 0.1 ? rim(u, Math.sqrt(1 - ((0.1 - v) / 0.1) ** 2), e, '(', ')') || 'w' : 'w'),
+  // a top that sweeps up to one side like a sail
+  sail: (u, v, _e, dv) => (v < 0.15 * ((1 - u) / 2) ** 1.5 ? ' ' : v < 0.15 * ((1 - u) / 2) ** 1.5 + dv ? '/' : 'w'),
+  // The Imperial: needle, cone and banded drum on a shaft that steps out lower down
+  imperial: (u, v, e) =>
+    v < 0.04 ? (Math.abs(u) < e * 0.6 ? '|' : ' ') : v < 0.15 ? rim(u, 0.14 + (0.76 * (v - 0.04)) / 0.11, e) || '#' : v < 0.2 ? (Math.abs(u) > 0.9 ? ' ' : '=') : v < 0.7 && Math.abs(u) > 0.9 ? ' ' : 'w',
+  // Antilia: blocks of floors stacked off-centre, with open garden levels between them
+  antilia: (u, v, e, dv) => {
+    const k = Math.min(10, Math.floor(v * 11))
+    const l = [-0.5, -1, -0.7, -1, -0.4, -0.9, -1, -0.6, -1, -0.8, -1][k], r = [1, 0.7, 1, 0.5, 1, 0.8, 0.6, 1, 0.9, 1, 1][k]
+    if (u < l || u > r) return ' '
+    if (Math.floor((v - dv) * 11) !== k) return '=' // the slab on top of each block
+    return k % 3 === 1 ? (u - l < e || r - u < e ? '|' : ' ') : 'w'
+  },
+  // Palais Royale: a sheer shaft between two piers with a dark slot down the middle, set back at the very top
+  palais: (u, v, e) => (v < 0.04 ? (Math.abs(u) > 0.7 ? ' ' : '=') : Math.abs(u) > 1 - e ? '|' : Math.abs(u) < e * 0.6 ? 's' : 'w'),
+  // Kohinoor Square: a glass wedge, narrower towards a top cut on the slant
+  kohinoor: (u, v, _e, dv) => (Math.abs(u) > 0.8 + 0.2 * v || v < 0.11 * ((u + 1) / 2) ? ' ' : v < 0.11 * ((u + 1) / 2) + dv ? '\\' : 'w'),
+  // World One and its sisters: rounded setbacks stepping in to a narrow crown
+  worldone: (u, v, e) => (v < 0.34 ? rim(u, v < 0.05 ? 0.3 : v < 0.12 ? 0.5 : v < 0.22 ? 0.72 : 0.88, e, '(', ')') || 'w' : 'w'),
+  // Lokhandwala Minerva: two slabs under one crown, a recess between them bridged at intervals
+  minerva: (u, v, e) => (v < 0.03 ? '=' : Math.abs(u) < Math.max(0.2, e) && Math.abs(v - 0.35) > 0.02 && Math.abs(v - 0.65) > 0.02 ? 's' : 'w'),
+  // One Avighna Park: twin towers joined by an arched crown and a sky bridge
+  arch: (u, v) => (Math.abs(u) > 0.34 ? 'w' : v < 0.05 ? '=' : v < 0.09 ? (Math.abs(u) > 0.34 * ((v - 0.05) / 0.04) ? '#' : ' ') : Math.abs(v - 0.5) < 0.012 ? '=' : ' '),
+  // Shreepati Arcade: a red tiered roof
+  pagoda: (u, v, e) => (v < 0.03 ? (Math.abs(u) < e * 0.6 ? 'i' : ' ') : v < 0.14 ? (Math.abs(u) > (v - 0.03) / 0.11 ? ' ' : 'r') : 'w'),
+}
+
+// The horizon skyline, modelled on real towers, roughly south to north (left to right): fx is the
+// position across the frame, w the width in columns at a 300-column frame, m the height in metres
+// (heights are to scale with each other; Palais Royale at 320 m is the tallest), n how many stand
+// side by side.
+const SKYLINE: { fx: number; w: number; m: number; kind: string; style: number; n?: number }[] = [
+  { fx: 0.034, w: 4, m: 107, kind: 'slab', style: 2 }, // Air India Building, Nariman Point
+  { fx: 0.054, w: 3, m: 105, kind: 'slab', style: 0 }, // Express Towers
+  { fx: 0.07, w: 4, m: 117, kind: 'slab', style: 5 }, // Oberoi Trident
+  { fx: 0.092, w: 3, m: 118, kind: 'rounded', style: 6 }, // Phiroze Jeejeebhoy Towers (stock exchange)
+  { fx: 0.11, w: 3, m: 156, kind: 'slab', style: 0 }, // World Trade Centre, Cuffe Parade
+  { fx: 0.13, w: 3, m: 154, kind: 'pagoda', style: 4 }, // Shreepati Arcade
+  { fx: 0.15, w: 3, m: 190, kind: 'rounded', style: 1, n: 2 }, // Orchid Enclave 1 & 2
+  { fx: 0.181, w: 3, m: 262, kind: 'crown', style: 1 }, // Nathani Heights
+  { fx: 0.198, w: 4, m: 256, kind: 'imperial', style: 3, n: 2 }, // The Imperial I & II
+  { fx: 0.237, w: 5, m: 174, kind: 'antilia', style: 3 }, // Antilia, beside them as from Mahalaxmi
+  { fx: 0.262, w: 4, m: 282, kind: 'rounded', style: 0 }, // Piramal Aranya Arav
+  { fx: 0.281, w: 5, m: 301, kind: 'minerva', style: 5 }, // Lokhandwala Minerva
+  { fx: 0.305, w: 3, m: 279, kind: 'slab', style: 7 }, // Piramal Mahalaxmi North Tower
+  { fx: 0.321, w: 7, m: 260, kind: 'arch', style: 1 }, // One Avighna Park
+  { fx: 0.352, w: 3, m: 222, kind: 'slab', style: 2 }, // Crescent Bay towers, stepping down
+  { fx: 0.365, w: 3, m: 206, kind: 'slab', style: 2 },
+  { fx: 0.378, w: 3, m: 187, kind: 'slab', style: 2 },
+  { fx: 0.394, w: 4, m: 267, kind: 'sail', style: 4, n: 2 }, // Omkar 1973 A & B
+  { fx: 0.437, w: 5, m: 320, kind: 'palais', style: 5 }, // Palais Royale
+  { fx: 0.462, w: 4, m: 260, kind: 'rounded', style: 7 }, // Three Sixty West Tower B
+  { fx: 0.479, w: 4, m: 256, kind: 'rounded', style: 7 }, // Three Sixty West Tower A
+  { fx: 0.497, w: 3, m: 250, kind: 'crown', style: 2 }, // Four Seasons Private Residences
+  { fx: 0.513, w: 5, m: 280, kind: 'worldone', style: 5 }, // World One
+  { fx: 0.535, w: 4, m: 278, kind: 'worldone', style: 5 }, // World View
+  { fx: 0.552, w: 4, m: 223, kind: 'worldone', style: 5 }, // World Crest
+  { fx: 0.571, w: 3, m: 268, kind: 'slab', style: 0, n: 3 }, // Lodha The Park: Adrina, Kiara, Marquise
+  { fx: 0.611, w: 3, m: 266, kind: 'slab', style: 6 }, // Trump Tower Mumbai
+  { fx: 0.626, w: 3, m: 196, kind: 'sail', style: 3 }, // Indiabulls Sky
+  { fx: 0.64, w: 3, m: 250, kind: 'crown', style: 1 }, // Ahuja Tower
+  { fx: 0.657, w: 4, m: 202, kind: 'kohinoor', style: 3 }, // Kohinoor Square
 ]
 
 // Marine Drive centre line, near to far, as fractions of the grid.
@@ -341,39 +386,29 @@ export function buildScene(cols: number, total: number, pad = 0): Scene {
     }
   }
 
-  // ---- the skyline on the horizon, modelled on real towers (south to north, left to right).
-  //      Heights are to scale with each other: Palais Royale ~320 m is the tallest. ----
+  // ---- the skyline on the horizon: low blocks, ordinary towers, then the real ones (see SKYLINE) ----
   for (let i = 0; i < 40; i++) {
     const w = 2 + ((rnd() * 3) | 0)
     block(Math.round(cols * (0.03 + rnd() * 0.66)), w, hz - Math.round((2 + rnd() * 5) * ky), hz, (rnd() * 8) | 0, 2)
   }
+  for (let i = 0; i < 22; i++) {
+    // ordinary towers standing between the famous ones
+    const w = Math.max(2, Math.round((2 + ((rnd() * 2) | 0)) * Math.max(0.8, kx)))
+    block(Math.round(cols * (0.03 + rnd() * 0.65)), w, hz - Math.round(((120 + rnd() * 90) / 16) * ky), hz, (rnd() * 8) | 0, 2)
+  }
   for (const t of SKYLINE) {
-    const w = Math.max(2, Math.round(t.w * Math.max(0.8, kx)))
-    const top = hz - Math.round(t.h * ky)
-    for (let k = 0; k < (t.twin ? 2 : 1); k++) {
-      const x0 = Math.round(cols * t.fx) + k * (w + 1)
-      const mid = x0 + (w >> 1)
-      if (t.crown === 7) {
-        // Antilia: stacked, cantilevered floors with open garden levels
-        const ROWS = ['[==]', '|##|', ' == ', '|%%|', '[==]', '|  |']
-        for (let y = top; y <= hz; y++) for (let x = 0; x < w; x++) { const c = ROWS[(y - top) % 6][Math.min(3, Math.round((x * 3) / (w - 1)))]; put(x0 + x, y, c, c === '#' || c === '%' ? Mat.Win : Mat.Far, 1, 2, 77) }
-        continue
-      }
-      block(x0, w, top, hz, t.style, 2)
-      if (t.crown === 1 || t.crown === 4) {
-        // tapering spire / stepped crown with mast
-        put(mid, top - 1, t.crown === 1 ? 'A' : '#', Mat.Far, 1, 2)
-        put(mid, top - 2, '|', Mat.Far, undefined, 2)
-        if (t.crown === 4) put(mid, top - 3, '|', Mat.Far, undefined, 2)
-        lights.push({ x: mid, y: top - (t.crown === 4 ? 4 : 3), kind: 2 })
-      } else if (t.crown === 2) for (let x = x0; x < x0 + w; x++) put(x, top - 1, x === x0 || x === x0 + w - 1 ? '.' : '-', Mat.Far, undefined, 2) // rounded cap
-      else if (t.crown === 3) for (let x = x0; x < x0 + w; x++) put(x, top - 1, x === x0 + w - 1 ? '|' : '/', Mat.Far, undefined, 2) // sail-like slanted top
-      else if (t.crown === 5) for (let x = x0; x < x0 + w; x++) put(x, top - 1, x === mid ? 'Y' : x < mid ? '\\' : '/', Mat.Far, undefined, 2) // lotus crown
-      if (t.twin && k === 0) {
-        // sky bridges and a shared portal frame between the twins
-        for (const f of [0.35, 0.65]) put(x0 + w, top + Math.round((hz - top) * f), '=', Mat.Far, 1, 2)
-        put(x0 + w, top - 1, 'n', Mat.Far, undefined, 2)
-      }
+    const w = Math.max(2, Math.round(t.w * Math.max(0.8, kx))), H = Math.round((t.m / 16) * ky)
+    for (let k = 0; k < (t.n ?? 1); k++) {
+      const x0 = Math.round(cols * t.fx) + k * (w + 1), id = idOf(x0, t.m)
+      for (let r = 0; r <= H; r++)
+        for (let c = 0; c < w; c++) {
+          const g = SHAPES[t.kind]((2 * (c + 0.5)) / w - 1, r / H, 2 / w, 1 / H)
+          if (g === ' ') continue
+          if (g === 'w' && w >= 4 && c === w - 1) put(x0 + c, hz - H + r, (H - r) % 2 ? ':' : '|', Mat.Side, 1, 2, id) // the face in shadow
+          else if (g === 'w') put(x0 + c, hz - H + r, FACADE[t.style](c, H - r), Mat.Win, 1, 2, id)
+          else put(x0 + c, hz - H + r, g === 's' ? ':' : g === 'r' ? '#' : g, g === 's' ? Mat.Side : g === 'r' ? Mat.Dome : Mat.Far, 1, 2, id)
+        }
+      if (t.m >= 250) lights.push({ x: x0 + (w >> 1), y: hz - H - 1, kind: 2 }) // aircraft warning light
     }
   }
 

@@ -9,9 +9,11 @@ What is in the frame: the Gateway of India on its quay (three-quarter view) with
 strolling, the odd camera flash and pigeons wheeling by day, the Taj Mahal Palace behind its
 seafront promenade and the Rajabai Clock Tower across the bay, Marine Drive curving away
 between its banisters as a ribbon of lamps and traffic, a carpet of city blocks, boats at anchor, the
-Bandra–Worli Sea Link on the horizon, and a skyline modelled on real towers (The
-Imperial, Palais Royale, Lokhandwala Minerva, World One, Omkar 1973, Antilia,
-Three Sixty West and others, heights to scale with each other).
+Bandra–Worli Sea Link on the horizon, and a skyline of real towers with their own silhouettes
+and heights to scale: The Imperial's twin cones, Antilia's stacked floors, Lokhandwala Minerva,
+One Avighna Park's arch, Omkar 1973, Palais Royale (the tallest, 320 m), Three Sixty West,
+World One and its sisters, Lodha The Park, Trump Tower, Kohinoor Square and others, with the
+older Nariman Point blocks at the left.
 
 Started from `MUMBAI_EXE_BUILD_PROMPT.md` and the reference images in this folder.
 The brief describes a 2 × 2 grid; this version deliberately uses a single scene
