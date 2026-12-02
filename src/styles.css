@@ -185,6 +185,23 @@ body {
   accent-color: var(--dim);
 }
 
+.credit {
+  position: absolute;
+  right: 8px;
+  bottom: 6px;
+  padding: 2px 6px;
+  font-size: 10px;
+  color: var(--dim);
+  background: rgb(5 7 10 / 0.55);
+  text-decoration: none;
+}
+
+.credit:hover,
+.credit:focus-visible {
+  color: var(--text);
+  text-decoration: underline;
+}
+
 .pan-hint {
   display: none;
   width: 100%;
@@ -193,7 +210,7 @@ body {
 }
 
 /* Phones, tablets and small windows: the art fills the screen. All that is left of the chrome floats
-   over it: the season on show, pause, and the two season arrows. */
+   over it: pause, the two season arrows, and the credit. */
 @media (max-width: 979px), (max-height: 520px) {
   :root {
     font-size: 12px;
@@ -220,9 +237,7 @@ body {
     pointer-events: none; /* touches fall through to the art, except on the buttons */
   }
   header.bar {
-    top: 0;
-    justify-content: flex-start;
-    padding: max(8px, env(safe-area-inset-top)) 10px 0 max(10px, env(safe-area-inset-left));
+    display: none;
   }
   footer.bar {
     bottom: 0;
@@ -230,18 +245,15 @@ body {
     background: linear-gradient(transparent, rgb(5 7 10 / 0.7));
   }
   .bar > span {
-    display: none; /* title, tagline, prompt line, caption */
+    display: none; /* prompt line, caption */
   }
-  .seasons button {
-    display: none;
-    padding: 3px 8px;
-    background: rgb(5 7 10 / 0.5);
-  }
-  .seasons button[aria-current='true'] {
-    display: block;
-  }
-  .seasons button small {
-    display: none;
+  .credit {
+    position: fixed; /* the stage scrolls sideways; the credit stays in the corner */
+    top: max(8px, env(safe-area-inset-top));
+    right: max(8px, env(safe-area-inset-right));
+    bottom: auto;
+    z-index: 1;
+    font-size: 9px;
   }
   .controls {
     gap: 0 10px;

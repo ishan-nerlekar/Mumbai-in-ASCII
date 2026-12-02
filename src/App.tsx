@@ -60,6 +60,9 @@ export default function App() {
       <main className="stage">
         <canvas ref={canvas} role="img" aria-label={`ASCII art of the Mumbai waterfront, Gateway of India and Bandra–Worli Sea Link in ${s.name.toLowerCase()}, ${s.time}`} />
         {error && <p className="error">{error}</p>}
+        <a className="credit" href="https://github.com/ishan-nerlekar" target="_blank" rel="noreferrer">
+          BY ISHAN NERLEKAR
+        </a>
       </main>
 
       <footer className="bar">

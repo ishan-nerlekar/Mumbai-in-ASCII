@@ -53,8 +53,8 @@ npm test          # season-timing self-check
 | `STEP` slider | Seconds per season, 4–40 (default 6). In the automatic cycle the dissolve takes 70% of each step |
 | `[MOTION:FULL/LOW]` | Reduced motion: slow ambient motion, no lightning or fireworks. Starts on `LOW` if the OS asks for reduced motion |
 
-On phones and tablets the art fills the screen; only the season on show, pause and the two
-season arrows float over it. On an upright screen the scene keeps its wide shape at full
+On phones and tablets the art fills the screen; only pause, the two season arrows and the
+credit float over it. On an upright screen the scene keeps its wide shape at full
 height and pans sideways with a swipe.
 
 ## How it is put together
