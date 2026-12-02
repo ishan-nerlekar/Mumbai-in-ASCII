@@ -50,7 +50,7 @@ npm test          # season-timing self-check
 | `[AUTO]` / `[MANUAL]` | Automatic cycle, or hold the season until you change it |
 | `[PAUSE]` / `[RESUME]` | Freeze / continue the automatic cycle (weather, water and traffic keep moving) |
 | `[<]` `[>]` | Previous / next season |
-| `STEP` slider | Seconds per season, 4–40 (default 14). In the automatic cycle the dissolve takes 70% of each step |
+| `STEP` slider | Seconds per season, 4–40 (default 6). In the automatic cycle the dissolve takes 70% of each step |
 | `[MOTION:FULL/LOW]` | Reduced motion: slow ambient motion, no lightning or fireworks. Starts on `LOW` if the OS asks for reduced motion |
 
 ## How it is put together

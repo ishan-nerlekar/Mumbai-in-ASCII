@@ -3,7 +3,7 @@
 // Pure and time-driven (no timers), so a delayed frame or a backgrounded tab
 // lands on the season that elapsed time says it should.
 
-export const DEFAULT_STEP_SEC = 14
+export const DEFAULT_STEP_SEC = 6
 
 export interface Rotation {
   /** Auto clock in seasons (advances 1 per stepSec). Kept >= 0. */
